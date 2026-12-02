@@ -193,7 +193,12 @@ module SpeedUp
       FileUtils.copy_entry(ruby_prof_gem.gemspec.to_s, target_gem_spec.to_s)
       FileUtils.copy_entry(ruby_prof_gem.gem_dir.to_s, target_gem_dir.to_s)
 
-      if IS_MAC
+      # RubyGems refuses a gem that declares extensions unless it finds the
+      # extensions directory for SketchUp's platform, which holds the built
+      # binary and the gem.build_complete marker. A gem built from source on
+      # Windows declares extensions, while a pre-built platform gem doesn't.
+      spec = Gem::Specification.load(ruby_prof_gem.gemspec.to_s)
+      if IS_MAC || !spec.extensions.empty?
         puts "Installing extensions directory..." if verbose
         extensions_dir = ruby_prof_gem.gemspec.parent.parent.join('extensions')
 
@@ -219,8 +224,6 @@ module SpeedUp
 
       # /Users/tthomas2/.rvm/gems/ruby-2.7.2/extensions/x86_64-darwin-19/2.7.0/ruby-prof-1.4.3/ruby_prof.bundle
       # SU2021.0: x86_64-darwin18
-      # TODO: Copy extensions directory. (macOS only?)
-      # TODO: Account for macOS naming scheme.
       # TODO: Can ext/ directory be removed afterwards?
 
       unless target_gem_spec.file?
