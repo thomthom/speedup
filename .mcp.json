@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "sketchup-bridge": {
+      "type": "stdio",
+      "command": "ruby",
+      "args": ["${SKETCHUP_BRIDGE_DIR:-../sketchup-extension-vscode-project/tools/sketchup-bridge}/mcp_server.rb"],
+      "env": { "SKETCHUP_BRIDGE_PORT": "${SKETCHUP_BRIDGE_PORT:-7203}" }
+    }
+  }
+}
