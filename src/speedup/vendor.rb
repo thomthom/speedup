@@ -77,9 +77,8 @@ module SpeedUp
       return nil
     end
 
-    message = 'New ruby-prof version vendored into SpeedUp. Manually verify and prune '\
-      'redundant files. ("bin", "test" for example, as well as binaries unrelated to target '\
-      'SketchUp version).'
+    message = 'New ruby-prof version vendored into SpeedUp. Check the result, and remove '\
+              'binaries for other Ruby versions if the gem contains any.'
     UI.messagebox(message)
 
     nil
@@ -137,6 +136,25 @@ module SpeedUp
       verbose: false)
     puts "ruby_prof_gem: #{ruby_prof_gem}" if verbose
 
+    # RubyGems refuses a gem that declares extensions unless it finds the
+    # extensions directory for SketchUp's platform, which holds the built
+    # binary and the gem.build_complete marker. A gem built from source on
+    # Windows declares extensions, while a pre-built platform gem doesn't.
+    # The source is found before anything is changed, so that a missing one
+    # doesn't leave a partly vendored gem behind.
+    source_extensions_dir = nil
+    spec = Gem::Specification.load(ruby_prof_gem.gemspec.to_s)
+    if IS_MAC || !spec.extensions.empty?
+      extensions_dir = ruby_prof_gem.gemspec.parent.parent.join('extensions')
+      pattern = "#{extensions_dir}/*/*/#{ruby_prof_gem.name}*"
+      paths = Dir.glob(pattern).select { |path| File.directory?(path) }
+      unless paths.size == 1
+        raise GemInstallationFailed,
+              "Expected one built extension matching #{pattern}, found #{paths.size}."
+      end
+      source_extensions_dir = Pathname.new(paths.first)
+    end
+
     ruby_version = RUBY_VERSION.split('.')
     ruby_name = "Ruby#{ruby_version[0]}#{ruby_version[1]}"
 
@@ -193,26 +211,10 @@ module SpeedUp
       FileUtils.copy_entry(ruby_prof_gem.gemspec.to_s, target_gem_spec.to_s)
       FileUtils.copy_entry(ruby_prof_gem.gem_dir.to_s, target_gem_dir.to_s)
 
-      # RubyGems refuses a gem that declares extensions unless it finds the
-      # extensions directory for SketchUp's platform, which holds the built
-      # binary and the gem.build_complete marker. A gem built from source on
-      # Windows declares extensions, while a pre-built platform gem doesn't.
-      spec = Gem::Specification.load(ruby_prof_gem.gemspec.to_s)
-      if IS_MAC || !spec.extensions.empty?
+      if source_extensions_dir
         puts "Installing extensions directory..." if verbose
-        extensions_dir = ruby_prof_gem.gemspec.parent.parent.join('extensions')
-
-        pattern = "#{extensions_dir}/*/*/#{ruby_prof_gem.name}*"
-        paths = Dir.glob(pattern).to_a
-        raise paths.inspect unless paths.size == 1
-
-        source_extensions_dir = Pathname.new(paths.first)
         puts "> Source: #{source_extensions_dir}" if verbose
         puts "> Target: #{target_extensions_dir}" if verbose
-
-        unless source_extensions_dir.directory?
-          raise GemInstallationFailed, "Missing: #{source_extensions_dir}."
-        end
 
         target_extensions_dir.mkpath
         FileUtils.copy_entry(source_extensions_dir.to_s, target_extensions_dir.to_s)
@@ -240,6 +242,15 @@ module SpeedUp
 
         puts "> remove: #{path} ..." if verbose
         path.rmtree
+      }
+
+      # The build leaves logs behind that contain paths on the machine the gem
+      # was built on.
+      build_logs = Dir.glob("#{target_gem_dir}/ext/**/{Makefile,mkmf.log}") +
+                   Dir.glob("#{target_extensions_dir}/{gem_make.out,mkmf.log}")
+      build_logs.each { |path|
+        puts "> remove: #{path} ..." if verbose
+        File.delete(path)
       }
 
       if IS_MAC

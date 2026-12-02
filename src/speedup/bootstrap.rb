@@ -5,25 +5,31 @@ module SpeedUp
   require 'speedup/vendor'
   require 'speedup/discoverer'
   require 'speedup/settings'
+  require 'speedup/setup'
 
   if self.load_ruby_prof?
     begin
-      begin
-        gem 'ruby-prof' # Why are we doing this?
-      rescue LoadError => error
-        puts 'Warning: SpeedUp was unable to activate the ruby-prof gem.'
-      end
+      self.activate_ruby_prof
       require "ruby-prof"
       puts "SpeedUp loaded RubyProf #{RubyProf::VERSION}" if self.verbose?
     rescue LoadError => error
-      puts 'Warning: SpeedUp was unable to load ruby-prof'
+      version = self.vendored_ruby_prof_version
+      if defined?(RubyProf)
+        puts "Warning: SpeedUp uses ruby-prof #{RubyProf::VERSION}, which was "\
+             "loaded before SpeedUp, instead of ruby-prof #{version}."
+      elsif version
+        puts "Warning: SpeedUp was unable to load ruby-prof #{version}. "\
+             'Run SpeedUp > Setup to install it.'
+      else
+        puts "Warning: SpeedUp doesn't include ruby-prof for Ruby #{RUBY_VERSION} "\
+             'on this platform, and found no other version installed.'
+      end
+      puts error.message if self.verbose?
     end
   else
     puts "Note: SpeedUp did not load ruby-prof as this is suppressed by Develop settings."
   end
 
-  # This must be done here after trying to load ruby-prof.
-  require 'speedup/setup'
   if defined?(RubyProf)
     require 'speedup/runner'
   end

@@ -62,6 +62,16 @@ gem install ruby-prof --platform ruby
 
 If you run into errors, check if they are mentioned in this thread: https://github.com/ruby-prof/ruby-prof/issues/301
 
+The Windows gem of ruby-prof 2.0 only contains a binary for the newest Ruby, so
+for SketchUp it has to be built from source. Use a RubyInstaller Ruby with the
+same minor version as SketchUp's, which comes with its own MSYS2 compiler
+(`ridk version` shows it). Install the gem into a folder of its own, not into
+`%USERPROFILE%\.gem`, because SketchUp searches that folder too:
+
+```
+gem install ruby-prof -v 2.0.5 --platform ruby --install-dir <folder>
+```
+
 ### Vendoring into SpeedUp
 
 1. Uncheck `SpeedUp > Develop > Load ruby-prof`
@@ -69,7 +79,9 @@ If you run into errors, check if they are mentioned in this thread: https://gith
 1. `SpeedUp > Develop > Uninstall ruby-prof Gems` This removes old ruby-prof versions from SketchUp's gem directory.
 1. Restart SketchUp (Ensuring that Ruby knows the gems are removed)
 1. `SpeedUp > Develop > Vendor New RubyProof Version` (Follow instructions)
-    With Ruby 3.2 the folder to be chosen was `C:\Users\tthomas2\.gem\ruby\3.2.0`. With older versions it was `C:\Ruby31-x64\lib\ruby\gems\3.1.0`. (Maybe this is related to installing for current user vs all users?)
+    Choose the folder the gem was installed into: the `--install-dir` folder, or the Ruby's gems folder, such as `C:\Ruby31-x64\lib\ruby\gems\3.1.0`.
+    SpeedUp copies the gemspec and the gem. For a gem built from source it also copies the built extension, under SketchUp's platform name, because RubyGems refuses the gem without it. It removes `bin`, `test` and the build logs, which contain paths on the build machine.
+    Check the result with `git status`. A pre-built gem can contain binaries for other Ruby versions, which can be removed.
 1. Check `SpeedUp > Develop > Load ruby-prof`
 1. Restart SketchUp (Makes Ruby pick up the new version so it can be tested that everything works)
 

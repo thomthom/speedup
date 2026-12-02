@@ -45,9 +45,10 @@ don't clone it without asking.
   port answers. Launch from the bridge repository with
   `ruby tools/debug-sketchup.rb <version> 7152 --bridge-port <port>`, where
   7152 is the debugger's port.
-- A modal dialog blocks the bridge. `setup`, `prompt_vendor_new_version` and
+- A modal dialog blocks the bridge. `prompt_vendor_new_version` and
   `remove_installed_ruby_prof_from_sketchup` open message boxes, input boxes or
-  folder pickers, so call the methods they wrap instead.
+  folder pickers, so call the methods they wrap instead. `setup` only prints to
+  the Ruby Console and can be called directly.
 - SpeedUp isn't loaded at startup. Load it for the session with
   `$LOAD_PATH << '<repository>/src'; require 'speedup'`, using this
   repository's absolute path with forward slashes.
