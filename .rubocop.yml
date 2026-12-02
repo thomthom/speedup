@@ -1,0 +1,20 @@
+plugins: rubocop-sketchup
+
+inherit_from:
+  - https://raw.githubusercontent.com/SketchUp/rubocop-sketchup/bce10c5e20bbb6afa831090785d902504780d06d/sketchup-style.yml
+
+AllCops:
+  DisplayCopNames: true
+  DisplayStyleGuide: true
+  ExtraDetails: true
+  Exclude:
+  - src/speedup/precompiled-gems/**/*
+  - src/speedup/js/**/*
+  NewCops: enable
+  SuggestExtensions: false
+  SketchUp:
+    SourcePath: src
+    TargetSketchUpVersion: 2014
+    Exclude:
+    - Gemfile
+  TargetRubyVersion: 2.0

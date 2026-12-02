@@ -48,3 +48,6 @@ AutoSave_*.skp
 
 # Layout Backup Files
 Backup of *.layout
+
+# Bundler
+Gemfile.lock
