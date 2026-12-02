@@ -7,9 +7,16 @@ module SpeedUp
     Sketchup.read_default(EXTENSION[:product_id], key, default)
   end
 
+  # SketchUp stores strings without escaping them, and parses them when they are
+  # read. A string with a quote then reads back as `nil`, and backslashes are
+  # lost, so they are escaped here.
+  #
   # @param [String] key
   # @param [Object] value
   def self.write_setting(key, value)
+    if value.is_a?(String)
+      value = value.gsub('\\') { '\\\\' }.gsub('"') { '\\"' }
+    end
     Sketchup.write_default(EXTENSION[:product_id], key, value)
   end
 

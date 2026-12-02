@@ -6,6 +6,7 @@ module SpeedUp
   require 'speedup/discoverer'
   require 'speedup/settings'
   require 'speedup/setup'
+  require 'speedup/results_window'
 
   if self.load_ruby_prof?
     begin
@@ -64,6 +65,10 @@ module SpeedUp
     }
     menu.set_validation_proc(id) {
       !self.load_ruby_prof? || self.setup? ? MF_GRAYED : MF_ENABLED
+    }
+
+    menu.add_item('Editor Command...') {
+      self.prompt_editor_command
     }
 
     develop_menu = menu.add_submenu('Develop')
