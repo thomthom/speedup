@@ -26,8 +26,10 @@ module SpeedUp
     # https://ruby-prof.github.io/#merge-threads
     options[:merge_fibers] = true if RubyProf::VERSION.to_f <= 1.4
     profiler = RubyProf::Profile.new(options)
-    # Eliminate SpeedUp.profile appearing at the top of the call stack.
+    # Eliminate SpeedUp.profile and the profile test runner appearing at the
+    # top of the call stack.
     profiler.exclude_singleton_methods!(SpeedUp, :profile)
+    profiler.exclude_singleton_methods!(ProfileTest, :run)
     started = Time.now
     begin
       profiler.start
