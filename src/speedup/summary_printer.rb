@@ -15,6 +15,8 @@ module SpeedUp
     SKETCHUP_COLOR = '#F5C4B3'.freeze
     RUBY_COLOR = '#D3D1C7'.freeze
     MODULE_COLORS = %w[#534AB7 #7F77DD #AFA9EC #CECBF6 #1D9E75 #5DCAA5].freeze
+    TEXT_COLOR = '#333333'.freeze
+    LIGHT_TEXT_COLOR = '#FFFFFF'.freeze
 
     STYLE = <<-CSS.freeze
       .bar {
@@ -33,7 +35,6 @@ module SpeedUp
         font-size: 12px;
         white-space: nowrap;
         overflow: hidden;
-        color: #333;
       }
       .legend { display: flex; flex-wrap: wrap; margin-top: 0.75rem; font-size: 13px; color: #555; }
       .legend span { display: flex; align-items: center; margin: 0 1.25rem 0.4rem 0; }
@@ -154,9 +155,39 @@ module SpeedUp
         width = total > 0 ? 100 * group[:self_time] / total : 0
         title = "#{group[:name]}: #{duration(group[:self_time])}"
         label = width >= 12 ? "#{h(group[:name])} · #{duration(group[:self_time])}" : ''
-        %(<div style="width: #{format('%.3f', width)}%; background: #{group[:color]}" ) +
-          %(title="#{h(title)}">#{label}</div>)
+        style = "width: #{format('%.3f', width)}%; background: #{group[:color]}; color: #{text_color(group[:color])}"
+        %(<div style="#{style}" title="#{h(title)}">#{label}</div>)
       }.join("\n")
+    end
+
+    # Returns the text colour that contrasts most with a background colour.
+    #
+    # @param [String] background A colour such as `#534AB7`.
+    # @return [String]
+    def text_color(background)
+      [TEXT_COLOR, LIGHT_TEXT_COLOR].max_by { |color| contrast(background, color) }
+    end
+
+    # Returns the contrast ratio of two colours, as WCAG defines it.
+    #
+    # @param [String] color1
+    # @param [String] color2
+    # @return [Float]
+    def contrast(color1, color2)
+      darker, lighter = [luminance(color1), luminance(color2)].minmax
+      (lighter + 0.05) / (darker + 0.05)
+    end
+
+    # Returns a colour's relative luminance, as WCAG defines it.
+    #
+    # @param [String] color A colour such as `#534AB7`.
+    # @return [Float]
+    def luminance(color)
+      red, green, blue = color.delete('#').scan(/../).map { |hex|
+        value = hex.to_i(16) / 255.0
+        value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055)**2.4
+      }
+      (0.2126 * red) + (0.7152 * green) + (0.0722 * blue)
     end
 
     # @param [Array<Hash>] groups
