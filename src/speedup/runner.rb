@@ -24,11 +24,18 @@ module SpeedUp
     # https://github.com/ruby-prof/ruby-prof/issues/271
     # https://ruby-prof.github.io/#merge-threads
     options[:merge_fibers] = true if RubyProf::VERSION.to_f <= 1.4
-    profiler = RubyProf::Profile.new(options)
+    # ruby-prof took positional arguments before 0.16.
+    profiler = if Gem::Version.new(RubyProf::VERSION) < Gem::Version.new('0.16')
+                 RubyProf::Profile.new
+               else
+                 RubyProf::Profile.new(options)
+               end
     # Eliminate SpeedUp.profile and the profile test runner appearing at the
-    # top of the call stack.
-    profiler.exclude_singleton_methods!(SpeedUp, :profile)
-    profiler.exclude_singleton_methods!(ProfileTest, :run)
+    # top of the call stack. ruby-prof 0.16 and older can't exclude methods.
+    if profiler.respond_to?(:exclude_singleton_methods!)
+      profiler.exclude_singleton_methods!(SpeedUp, :profile)
+      profiler.exclude_singleton_methods!(ProfileTest, :run)
+    end
     started = Time.now
     begin
       profiler.start
