@@ -18,3 +18,12 @@ AllCops:
     Exclude:
     - Gemfile
   TargetRubyVersion: 2.0
+
+# The SketchUp style turns off the Metrics cops that measure complexity. The
+# ones that count lines flag HTML templates and long but linear methods.
+Metrics/ClassLength:
+  Enabled: false
+Metrics/MethodLength:
+  Enabled: false
+Metrics/ModuleLength:
+  Enabled: false

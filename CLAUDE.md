@@ -62,9 +62,8 @@ standalone Ruby is loaded by SketchUp as well.
 
 ## RuboCop
 
-Run `bundle exec rubocop` from PowerShell. The `Metrics/*` cops are advisory.
-For any other offense in existing code, list the offenses with a proposed
-handling before you fix or disable anything.
+Run `bundle exec rubocop` from PowerShell. For an offense in existing code,
+list the offenses with a proposed handling before you fix or disable anything.
 
 ## Writing
 
