@@ -101,6 +101,19 @@ module SpeedUp
     self.write_setting('results_report', report_id)
   end
 
+  # Returns the view the user last picked in the Extensions report, `extension`
+  # or `api`.
+  #
+  # @return [String]
+  def self.extensions_view
+    self.read_setting('extensions_view', 'extension')
+  end
+
+  # @param [String] view
+  def self.extensions_view=(view)
+    self.write_setting('extensions_view', view)
+  end
+
   # Shows the profiling reports. HtmlDialog shows one report at a time, with
   # a selector at the top. WebDialog, in SketchUp 2014–2016, shows the graph
   # and the call stack side by side, because its Internet Explorer can't
@@ -137,6 +150,7 @@ module SpeedUp
       'open_file' => ->(href) { self.open_in_editor(href) },
       'select_report' => ->(id) { self.results_report = id.to_s },
       'save_split' => ->(percent) { self.results_split = percent.to_f },
+      'select_extensions_view' => ->(view) { self.extensions_view = view.to_s },
     }
     @windows ||= Set.new
     if defined?(UI::HtmlDialog)

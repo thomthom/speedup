@@ -2,6 +2,7 @@ require 'speedup/callstack_printer'
 require 'speedup/profile_test'
 require 'speedup/results_window'
 require 'speedup/summary_printer'
+require 'speedup/extensions_printer'
 
 
 module SpeedUp
@@ -37,11 +38,15 @@ module SpeedUp
     end
 
     reports = []
-    # The summary needs the call sites that ruby-prof records from 1.0.
+    # SpeedUp's own reports need the call tree that ruby-prof records from 1.0.
     if SummaryPrinter.supported?(result)
       Sketchup.status_text = 'Generating summary...'
       reports << self.write_report('summary', 'Summary', 'profup-summary.html') { |file|
         SummaryPrinter.new(result).print(file)
+      }
+      Sketchup.status_text = 'Generating extensions report...'
+      reports << self.write_report('extensions', 'Extensions', 'profup-extensions.html') { |file|
+        ExtensionsPrinter.new(result, view: self.extensions_view).print(file)
       }
     end
     Sketchup.status_text = 'Generating graph report...'
