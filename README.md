@@ -18,6 +18,8 @@ To make it easier for SketchUp extension developers this extension bundles pre-c
 
 `Extensions > SpeedUp > Setup`  (Before SketchUp 2021.1)
 
+After an update, SpeedUp may ship a newer ruby-prof than the one installed. The Ruby Console then says that SpeedUp was unable to load it, and Setup installs it.
+
 ### Compatibility / Version Chart
 
 | SketchUp | Ruby | ruby-prof (Win) | ruby-prof (Mac) |
@@ -28,10 +30,25 @@ To make it easier for SketchUp extension developers this extension bundles pre-c
 | SU2021.0 | 2.7.1 | [bugged](https://bugs.ruby-lang.org/issues/17152) | [bugged](https://bugs.ruby-lang.org/issues/17152) |
 | SU2019.0+ | 2.5+ | 1.4.3 | 1.4.3 |
 | SU2017.0+ | 2.2+ | 0.16.2 | 0.17.0 |
-| SU2014.0+ (64bit) | 2.0+ | 0.16.2 | n/a |
+| SU2015.0+ (64bit) | 2.0+ | 0.16.2 | n/a |
 | SU2014.0+ (32bit) | 2.0+ | 0.15.1 | n/a |
 
 The varying ruby-prof versions for older versions vary due to challenges compiling older versions.
+
+## Profiling results
+
+A profile run opens a window with these reports:
+
+| Report | Shows | Available |
+| --- | --- | --- |
+| Summary | The time spent in each extension, the hot path through your code, and the slowest SketchUp API calls. | ruby-prof 1.0+ (SU2019+) |
+| Flame graph | The call stacks as stacked bars, each as wide as the time spent in it. | ruby-prof 2.0+ (SU2024+ on Windows) |
+| Call stack | The call tree, with each call's share of the time. | All |
+| Graph | Each method with its callers and the methods it calls. | All |
+
+Before SketchUp 2017 the window shows the call stack and the graph side by side.
+
+Links to source files in the reports open in your editor. Set the command that opens it with `SpeedUp > Editor Command...`. `{file}` and `{line}` in the command are replaced with the file and the line number. The default opens Visual Studio Code, with `code --goto "{file}:{line}"` on Windows. An empty command restores the default.
 
 ## Creating performance tests
 
