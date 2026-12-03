@@ -12,7 +12,7 @@ module SpeedUp
       return
     end
 
-    Sketchup.status_text = "Profiling..."
+    Sketchup.status_text = 'Profiling...'
     # trace_file = File.join(Sketchup.temp_dir, 'profup-graph.html')
     # ENV['RUBY_PROF_TRACE'] = trace_file
     # RubyProf.exclude_threads = Thread.list.select{ |t| t != Thread.current }
