@@ -93,7 +93,7 @@ module SpeedUp
   #
   # @return [String]
   def self.results_report
-    self.read_setting('results_report', 'graph')
+    self.read_setting('results_report', 'summary')
   end
 
   # @param [String] report_id
