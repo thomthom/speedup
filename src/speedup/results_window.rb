@@ -178,8 +178,9 @@ module SpeedUp
     selected = reports.first[:id] unless reports.any? { |report| report[:id] == selected }
     buttons = reports.map { |report|
       id = CGI.escapeHTML(report[:id])
-      %(<button role="tab" data-report="#{id}" aria-selected="#{report[:id] == selected}">) +
-        "#{CGI.escapeHTML(report[:label])}</button>"
+      label = CGI.escapeHTML(report[:label])
+      %(<button role="tab" data-report="#{id}" data-label="#{label}" ) +
+        %(aria-selected="#{report[:id] == selected}">#{label}</button>)
     }.join("\n")
     frames = reports.map { |report|
       id = CGI.escapeHTML(report[:id])
@@ -218,6 +219,16 @@ module SpeedUp
         background: transparent;
         color: #555;
         cursor: pointer;
+      }
+      /* A hidden bold copy of the label makes each tab as wide as when it is
+         selected, so that selecting a tab doesn't move the others. */
+      nav button::after {
+        content: attr(data-label);
+        display: block;
+        font-weight: 600;
+        height: 0;
+        overflow: hidden;
+        visibility: hidden;
       }
       nav button:hover { background: #f0f0f0; }
       nav button[aria-selected="true"] { background: #e6ebf7; color: #1a3a8f; font-weight: 600; }
