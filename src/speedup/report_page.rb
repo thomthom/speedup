@@ -2,7 +2,8 @@ require 'cgi'
 
 module SpeedUp
 
-  # Shared by SpeedUp's own reports, which are styled to match ruby-prof 2.0's.
+  # The page layout and helpers of SpeedUp's own reports, which are styled to
+  # match ruby-prof 2.0's.
   module ReportPage
 
     STYLE = <<-CSS.freeze

@@ -2,7 +2,6 @@ require 'speedup/callstack_printer'
 require 'speedup/profile_test'
 require 'speedup/results_window'
 require 'speedup/summary_printer'
-require 'speedup/extensions_printer'
 
 
 module SpeedUp
@@ -40,9 +39,8 @@ module SpeedUp
     end
 
     reports = []
-    # SpeedUp's own reports need the call tree that ruby-prof records from 1.0.
-    own_reports = SummaryPrinter.supported?(result)
-    if own_reports
+    # The summary needs the call tree that ruby-prof records from 1.0.
+    if SummaryPrinter.supported?(result)
       Sketchup.status_text = 'Generating summary...'
       reports << self.write_report('summary', 'Summary', 'profup-summary.html') { |file|
         SummaryPrinter.new(result).print(file)
@@ -64,12 +62,6 @@ module SpeedUp
     reports << self.write_report('graph', 'Graph', 'profup-graph.html') { |file|
       RubyProf::GraphHtmlPrinter.new(result).print(file)
     }
-    if own_reports
-      Sketchup.status_text = 'Generating extensions report...'
-      reports << self.write_report('extensions', 'Extensions', 'profup-extensions.html') { |file|
-        ExtensionsPrinter.new(result).print(file)
-      }
-    end
 
     Sketchup.status_text = 'Profiling done!'
     self.show_results(reports, elapsed)
