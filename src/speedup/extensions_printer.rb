@@ -3,43 +3,20 @@ require 'speedup/report_page'
 
 module SpeedUp
 
-  # Ranks extension methods by how much SketchUp API time they cause.
-  #
-  # Only the API's self time is counted, so an API call made from inside
-  # another, through an observer for instance, isn't counted twice.
+  # Lists each extension's slowest methods, and the methods that extension
+  # code calls most often.
   class ExtensionsPrinter
 
     include ReportPage
 
-    VIEWS = %w[extension api].freeze
-
-    HEADING_TITLES = {
-      'Direct' => 'From calls made in the method itself',
-      'Total' => 'Including the methods it calls',
-    }.freeze
-
-    MAX_PARTS = 10
-    MAX_CHAINS = 5
-    MAX_CHAIN_LENGTH = 6
+    MAX_METHODS = 15
+    MAX_CALLEES = 10
+    MAX_MOST_CALLED = 20
 
     BAR_COLOR = '#7F77DD'.freeze
-    API_BAR_COLOR = '#F0997B'.freeze
 
     STYLE = <<-CSS.freeze
-      .views { display: inline-flex; background: #E6EAF2; border-radius: 6px; padding: 2px; margin-bottom: 0.75rem; }
-      .views button {
-        font: inherit;
-        font-size: 13px;
-        padding: 5px 12px;
-        border: 0;
-        border-radius: 5px;
-        background: transparent;
-        color: #555;
-        cursor: pointer;
-      }
-      .views button[aria-pressed="true"] { background: #fff; color: #0D2483; font-weight: 600; }
-      th.group { text-align: center; padding-bottom: 0; border-bottom: 1px solid #DDE6F0; }
-      [hidden] { display: none; }
+      h2 .muted { font-weight: normal; font-size: 13px; margin-left: 0.5rem; }
       tr.main { cursor: pointer; }
       tr.main:hover td { background: #F8FAFD; }
       tr.main td.method::before { content: "\\25B8"; color: #999; display: inline-block; width: 1.1em; }
@@ -51,28 +28,10 @@ module SpeedUp
       td.bar { width: 140px; }
       td.bar div { height: 8px; margin-top: 5px; background: #EEF1F6; border-radius: 2px; overflow: hidden; }
       td.bar span { display: block; height: 100%; }
-      .chain { margin-top: 3px; color: #888; }
+      p.note { color: #888; font-size: 12px; margin-top: 1.5rem; }
     CSS
 
     SCRIPT = <<-JS.freeze
-      function showView(view) {
-        for (const button of document.querySelectorAll('.views button')) {
-          button.setAttribute('aria-pressed', button.dataset.view === view);
-        }
-        for (const section of document.querySelectorAll('section[data-view]')) {
-          section.hidden = section.dataset.view !== view;
-        }
-      }
-
-      for (const button of document.querySelectorAll('.views button')) {
-        button.addEventListener('click', () => {
-          showView(button.dataset.view);
-          if (window.parent !== window && window.parent.sketchup) {
-            window.parent.sketchup.select_extensions_view(button.dataset.view);
-          }
-        });
-      }
-
       for (const row of document.querySelectorAll('tr.main')) {
         row.addEventListener('click', (event) => {
           if (!event.target.closest('a')) {
@@ -83,10 +42,8 @@ module SpeedUp
     JS
 
     # @param [RubyProf::Profile] result
-    # @param [String] view The view to show first, `extension` or `api`.
-    def initialize(result, view: 'extension')
+    def initialize(result)
       @result = result
-      @view = VIEWS.include?(view) ? view : VIEWS.first
       @groups = MethodGroups.new
       @group_cache = {}
     end
@@ -94,18 +51,18 @@ module SpeedUp
     # @param [IO] output
     def print(output)
       collect
-      hidden = ->(view) { @view == view ? nil : ' hidden' }
+      sections = @extensions.sort_by { |_name, extension| -extension[:time] }.map { |name, extension|
+        <<-HTML
+        <h2>#{h(name)} <span class="muted">#{duration(extension[:time])} · #{h(percent(extension[:time], @total))}%</span></h2>
+        #{methods_table(extension[:methods].values)}
+        HTML
+      }
+      sections << '<table><tr><td class="empty">No extension code ran.</td></tr></table>' if sections.empty?
       body = <<-HTML
-        <div class="views">
-          <button data-view="extension" aria-pressed="#{@view == 'extension'}">Extension methods</button>
-          <button data-view="api" aria-pressed="#{@view == 'api'}">SketchUp methods</button>
-        </div>
-        <section data-view="extension"#{hidden.call('extension')}>
-          #{extension_table}
-        </section>
-        <section data-view="api"#{hidden.call('api')}>
-          #{api_table}
-        </section>
+        #{sections.join}
+        <h2>Most called from extensions</h2>
+        #{most_called_table}
+        <p class="note">Calls to the same method from the same caller are recorded together, so the line shown is where the first of them was made.</p>
       HTML
       output << page('SpeedUp extensions', measure_mode(@result), body, style: STYLE, script: SCRIPT)
     end
@@ -120,255 +77,214 @@ module SpeedUp
       }
     end
 
-    # @param [RubyProf::MethodInfo] method_info
-    def extension?(method_info)
-      group_of(method_info).is_a?(String)
-    end
-
     def collect
-      @total = 0.0
-      @calls = Hash.new(0)
-      @extension_methods = {}
-      @api_methods = {}
+      @total = @result.threads.map { |thread| thread.call_tree.total_time }.inject(0.0, :+)
+      @extensions = {}
+      @most_called = Hash.new { |hash, key| hash[key] = { time: 0.0, called: 0 } }
       @result.threads.each { |thread|
         thread.methods.each { |method_info|
-          @total += method_info.self_time
-          @calls[method_info.full_name] += method_info.called
-          next unless group_of(method_info) == :sketchup
-
-          api_method = @api_methods[method_info.full_name] ||= {
-            name: method_info.full_name,
-            self_time: 0.0,
-            chains: Hash.new { |hash, key| hash[key] = { time: 0.0, called: 0 } },
-          }
-          api_method[:self_time] += method_info.self_time
-          method_info.call_trees.call_trees.each { |call_tree|
-            frames = extension_frames(call_tree)
-            add_to_extension_methods(method_info, call_tree, frames)
-            chain = api_method[:chains][collapse(frames)]
-            chain[:time] += call_tree.self_time
-            chain[:called] += call_tree.called
-          }
+          add_most_called(method_info)
+          group = group_of(method_info)
+          add_method(group, method_info) if @groups.extension?(group)
         }
       }
     end
 
-    # Returns the extension methods on the call's stack, innermost first, each
-    # with the line it made the call from. A call made in a block is placed on
-    # the line in the block, not on the `each` or `times` that runs it.
+    # @param [String] group
+    # @param [RubyProf::MethodInfo] method_info
+    def add_method(group, method_info)
+      extension = @extensions[group] ||= { time: 0.0, methods: {} }
+      method = extension[:methods][method_info.full_name] ||= {
+        name: method_info.full_name,
+        file: method_info.source_file,
+        line: method_info.line,
+        time: 0.0,
+        called: 0,
+        callees: Hash.new { |hash, key| hash[key] = { time: 0.0, called: 0 } },
+      }
+      method[:called] += method_info.called
+      method_info.call_trees.call_trees.each { |call_tree|
+        extension[:time] += call_tree.total_time unless ancestor?(call_tree) { |target| group_of(target) == group }
+        next if ancestor?(call_tree) { |target| target.full_name == method_info.full_name }
+
+        method[:time] += call_tree.total_time
+        add_callees(method[:callees], call_tree, method_info)
+      }
+    end
+
+    # Adds the methods a call made, with those of the calls it made to itself.
     #
+    # @param [Hash] callees
     # @param [RubyProf::CallTree] call_tree
-    # @return [Array<Hash>] Each frame's `:method_info`, `:file` and `:line`.
-    def extension_frames(call_tree)
-      frames = []
-      sites = [[call_tree.source_file, call_tree.line]]
+    # @param [RubyProf::MethodInfo] method_info
+    def add_callees(callees, call_tree, method_info)
+      call_tree.children.each { |child|
+        if child.target.full_name == method_info.full_name
+          add_callees(callees, child, method_info)
+        else
+          callee = callees[[child.target.full_name, child.source_file, child.line]]
+          callee[:time] += child.total_time
+          callee[:called] += child.called
+        end
+      }
+    end
+
+    # Counts a call for the extension method it was made from. A call made in
+    # a block, such as one given to `Array#each` or `Entities#each`, counts for
+    # the extension method that contains the block. A call the SketchUp API
+    # makes by itself, such as to an observer, doesn't count. ruby-prof gives
+    # such a call no file.
+    #
+    # @param [RubyProf::MethodInfo] method_info
+    def add_most_called(method_info)
+      return if group_of(method_info) == :global
+
+      method_info.call_trees.call_trees.each { |call_tree|
+        sites = [[call_tree.source_file, call_tree.line]]
+        callee_tree = call_tree
+        caller_tree = call_tree.parent
+        while caller_tree && passes_call?(caller_tree, callee_tree)
+          sites << [caller_tree.source_file, caller_tree.line]
+          callee_tree = caller_tree
+          caller_tree = caller_tree.parent
+        end
+        next unless caller_tree && @groups.extension?(group_of(caller_tree.target))
+
+        caller_info = caller_tree.target
+        file, line = sites.find { |site_file, _line| site_file == caller_info.source_file } || sites.last
+        call = @most_called[[method_info.full_name, caller_info.full_name, file, line]]
+        call[:time] += call_tree.total_time
+        call[:called] += call_tree.called
+      }
+    end
+
+    # Whether a call that a Ruby or SketchUp method made on behalf of the code
+    # that called it, by running a block, counts for that code.
+    #
+    # @param [RubyProf::CallTree] caller_tree
+    # @param [RubyProf::CallTree] callee_tree
+    # @return [Boolean]
+    def passes_call?(caller_tree, callee_tree)
+      case group_of(caller_tree.target)
+      when :ruby then true
+      when :sketchup then !callee_tree.source_file.to_s.empty?
+      else false
+      end
+    end
+
+    # @param [RubyProf::CallTree] call_tree
+    # @yieldparam [RubyProf::MethodInfo] target
+    # @return [Boolean] Whether a caller further up the call tree matches.
+    def ancestor?(call_tree)
       caller_tree = call_tree.parent
       while caller_tree
-        method_info = caller_tree.target
-        if extension?(method_info)
-          site = sites.find { |file, _line| file == method_info.source_file } || sites.last
-          frames << { method_info: method_info, file: site[0], line: site[1] }
-          sites = []
-        end
-        sites << [caller_tree.source_file, caller_tree.line]
+        return true if yield(caller_tree.target)
+
         caller_tree = caller_tree.parent
       end
-      frames
+      false
     end
 
-    # A recursive method is on the stack more than once, but gets the time
-    # once.
+    # @param [Array<Hash>] methods
+    # @return [String]
+    def methods_table(methods)
+      methods = methods.sort_by { |method| -method[:time] }
+      longest = methods.first[:time]
+      items = methods.first(MAX_METHODS).map { |method|
+        callees = method[:callees].sort_by { |_key, callee| -callee[:time] }
+        details = callees.first(MAX_CALLEES).map { |(name, file, line), callee|
+          label = "#{h(method_name(name))}#{location(file, line, 'at')}"
+          row(label, callee, longest, 'detail')
+        }
+        details << more_row(callees.size - MAX_CALLEES) if callees.size > MAX_CALLEES
+        <<-HTML
+        <tbody>
+          #{row("#{h(method_name(method[:name]))}#{location(method[:file], method[:line])}", method, longest, 'main')}
+          #{details.join}
+        </tbody>
+        HTML
+      }
+      items << "<tbody>#{more_row(methods.size - MAX_METHODS, '')}</tbody>" if methods.size > MAX_METHODS
+      table('Method', items)
+    end
+
+    # @return [String]
+    def most_called_table
+      calls = @most_called.sort_by { |_key, call| -call[:called] }.first(MAX_MOST_CALLED)
+      return '<table><tr><td class="empty">Extension code made no calls.</td></tr></table>' if calls.empty?
+
+      longest = calls.map { |_key, call| call[:time] }.max
+      items = calls.map { |(name, caller_name, file, line), call|
+        label = %(#{h(method_name(name))} <span class="muted">from</span> ) +
+                "#{h(method_name(caller_name))}#{location(file, line)}"
+        "<tbody>#{row(label, call, longest, '')}</tbody>"
+      }
+      table('Method', items)
+    end
+
+    # Code written in C or C++ has no file.
     #
-    # @param [RubyProf::MethodInfo] api_method_info
-    # @param [RubyProf::CallTree] call_tree
-    # @param [Array<Hash>] frames
-    def add_to_extension_methods(api_method_info, call_tree, frames)
-      counted = {}
-      frames.each_with_index { |frame, index|
-        method_info = frame[:method_info]
-        name = method_info.full_name
-        next if counted[name]
-
-        counted[name] = true
-        method = @extension_methods[name] ||= {
-          name: name,
-          file: method_info.source_file,
-          line: method_info.line,
-          time: 0.0,
-          direct_time: 0.0,
-          parts: Hash.new { |hash, key| hash[key] = { time: 0.0, called: 0 } },
-        }
-        method[:time] += call_tree.self_time
-        method[:direct_time] += call_tree.self_time if index.zero?
-        via = index > 0 ? frames[index - 1][:method_info].full_name : nil
-        part = method[:parts][[api_method_info.full_name, frame[:file], frame[:line], via]]
-        part[:time] += call_tree.self_time
-        part[:called] += call_tree.called
-      }
-    end
-
-    # Merges the frames of a recursive method into one, with a count.
-    #
-    # @param [Array<Hash>] frames
-    # @return [Array<Array>] `[name, file, line, count]` for each frame.
-    def collapse(frames)
-      frames.each_with_object([]) { |frame, chain|
-        name = frame[:method_info].full_name
-        if chain.last && chain.last[0] == name
-          chain.last[3] += 1
-        else
-          chain << [name, frame[:file], frame[:line], 1]
-        end
-      }
-    end
-
+    # @param [String, nil] file
+    # @param [Integer] line
+    # @param [String, nil] preposition
     # @return [String]
-    def extension_table
-      methods = @extension_methods.values.sort_by { |method| -method[:time] }
-      return empty_table('No extension called the SketchUp API.') if methods.empty?
+    def location(file, line, preposition = nil)
+      return '' if file.to_s.empty?
 
-      @bar = { longest: methods.first[:time], color: BAR_COLOR }
-      items = methods.map { |method|
-        parts = method[:parts].sort_by { |_key, part| -part[:time] }
-        details = parts.first(MAX_PARTS).map { |(api_name, file, line, via), part|
-          via_text = via ? %( <span class="muted">via #{h(method_name(via))}</span>) : ''
-          label = %(#{h(method_name(api_name))} <span class="muted">at</span> #{source_link(file, line)}#{via_text})
-          detail_row(label, part.merge(direct: via ? '' : part[:time]))
-        }
-        details << more_row(parts.size - MAX_PARTS, 6) if parts.size > MAX_PARTS
-        location = method[:file] ? " #{source_link(method[:file], method[:line])}" : ''
-        row = { time: method[:time], direct: method[:direct_time], called: @calls[method[:name]] }
-        item("#{h(method_name(method[:name]))}#{location}", row, details)
-      }
-      table(%w[Method Direct Total], items, group: 'SketchUp API time')
-    end
-
-    # @return [String]
-    def api_table
-      methods = @api_methods.values.sort_by { |method| -method[:self_time] }
-      return empty_table('No SketchUp API calls.') if methods.empty?
-
-      @bar = { longest: methods.first[:self_time], color: API_BAR_COLOR }
-      items = methods.map { |method|
-        chains = method[:chains].sort_by { |_chain, figures| -figures[:time] }
-        details = chains.first(MAX_CHAINS).map { |chain, figures|
-          detail_row(chain_html(chain), figures)
-        }
-        details << more_row(chains.size - MAX_CHAINS, 5) if chains.size > MAX_CHAINS
-        row = { time: method[:self_time], called: @calls[method[:name]] }
-        item(h(method_name(method[:name])), row, details)
-      }
-      table(['SketchUp method', 'Self time'], items)
-    end
-
-    # @param [Array<Array>] chain
-    # @return [String]
-    def chain_html(chain)
-      return '<span class="muted">Not called from an extension</span>' if chain.empty?
-
-      frames = chain.map { |name, file, line, count|
-        repeat = count > 1 ? %( <span class="muted">× #{count}</span>) : ''
-        "#{h(method_name(name))} #{source_link(file, line)}#{repeat}"
-      }
-      callers = frames.drop(1)
-      callers = callers.first(MAX_CHAIN_LENGTH) + ['…'] if callers.size > MAX_CHAIN_LENGTH
-      html = frames.first
-      html += %(<div class="chain">← #{callers.join(' ← ')}</div>) unless callers.empty?
-      html
+      prefix = preposition ? %( <span class="muted">#{preposition}</span>) : ''
+      "#{prefix} #{source_link(file, line)}"
     end
 
     # @param [String] label HTML.
-    # @param [Hash] row `:time`, `:called` and, in the extension table,
-    #   `:direct`.
-    # @param [Array<String>] details
+    # @param [Hash] figures `:time` and `:called`.
+    # @param [Float] longest The time of the longest bar.
+    # @param [String] css_class `main` for a method that expands to show its
+    #   callees, `detail` for a callee, or empty.
     # @return [String]
-    def item(label, row, details)
+    def row(label, figures, longest, css_class)
+      time = figures[:time]
+      called = figures[:called]
+      width = longest > 0 ? 100 * time / longest : 0
+      opacity = css_class == 'detail' ? 0.5 : 1
+      per_call = called > 0 ? duration(time / called) : ''
       <<-HTML
-      <tbody class="item">
-        <tr class="main">
+        <tr class="#{css_class}">
           <td class="method">#{label}</td>
-          #{figures(row)}
-        </tr>
-        #{details.join}
-      </tbody>
-      HTML
-    end
-
-    # @param [String] label HTML.
-    # @param [Hash] row
-    # @return [String]
-    def detail_row(label, row)
-      <<-HTML
-        <tr class="detail">
-          <td class="method">#{label}</td>
-          #{figures(row, 0.5)}
+          <td class="bar"><div><span style="width: #{format('%.1f', width)}%; background: #{BAR_COLOR}; opacity: #{opacity}"></span></div></td>
+          <td class="number">#{duration(time)}</td>
+          <td class="number">#{h(percent(time, @total))}</td>
+          <td class="number">#{called}</td>
+          <td class="number">#{per_call}</td>
         </tr>
       HTML
     end
 
     # @param [Integer] count
-    # @param [Integer] columns
+    # @param [String] css_class
     # @return [String]
-    def more_row(count, columns)
-      %(<tr class="detail"><td class="method muted" colspan="#{columns}">#{count} more</td></tr>)
+    def more_row(count, css_class = 'detail')
+      %(<tr class="#{css_class}"><td class="muted" colspan="6">#{count} more</td></tr>)
     end
 
-    # @param [Hash] row
-    # @param [Float] opacity
-    # @return [String]
-    def figures(row, opacity = 1)
-      time = row[:time]
-      width = @bar[:longest] > 0 ? 100 * time / @bar[:longest] : 0
-      bar = %(<span style="width: #{format('%.1f', width)}%; background: #{@bar[:color]}; opacity: #{opacity}"></span>)
-      direct = row[:direct]
-      direct_cell = ''
-      direct_cell = %(<td class="number">#{duration(direct) if direct.is_a?(Float)}</td>) if row.key?(:direct)
-      <<-HTML
-        <td class="bar"><div>#{bar}</div></td>
-        #{direct_cell}
-        <td class="number">#{duration(time)}</td>
-        <td class="number">#{h(percent(time, @total))}</td>
-        <td class="number">#{row[:called]}</td>
-      HTML
-    end
-
-    # @param [Array<String>] headings The method column, then the time
-    #   columns.
+    # @param [String] heading
     # @param [Array<String>] items
-    # @param [String, nil] group A heading over the time columns.
     # @return [String]
-    def table(headings, items, group: nil)
-      name_heading, *time_headings = headings
-      time_cells = time_headings.map { |heading|
-        title = HEADING_TITLES[heading]
-        %(<th class="number"#{%( title="#{title}") if title}>#{heading}</th>)
-      }.join
-      group_row = ''
-      if group
-        group_row = %(<tr><th colspan="2"></th><th class="group" colspan="#{time_headings.size}">) +
-                    %(#{group}</th><th colspan="2"></th></tr>)
-      end
+    def table(heading, items)
       <<-HTML
       <table>
         <thead>
-          #{group_row}
           <tr>
-            <th>#{name_heading}</th>
+            <th>#{heading}</th>
             <th></th>
-            #{time_cells}
+            <th class="number">Total</th>
             <th class="number">%</th>
             <th class="number">Calls</th>
+            <th class="number">Per call</th>
           </tr>
         </thead>
         #{items.join}
       </table>
       HTML
-    end
-
-    # @param [String] message
-    # @return [String]
-    def empty_table(message)
-      %(<table><tr><td class="empty">#{h(message)}</td></tr></table>)
     end
 
   end # class

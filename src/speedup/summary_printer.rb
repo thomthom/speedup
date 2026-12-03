@@ -86,6 +86,16 @@ module SpeedUp
 
     private
 
+    # Code outside the registered extensions, such as a profile test, is
+    # grouped as one.
+    #
+    # @param [RubyProf::MethodInfo] method_info
+    # @return [Symbol, String]
+    def group_of(method_info)
+      group = @groups.group_of(method_info)
+      group.is_a?(String) && !@groups.extension?(group) ? :other : group
+    end
+
     # @return [Array<Hash>]
     def collect_methods
       methods = {}
@@ -93,7 +103,7 @@ module SpeedUp
         thread.methods.each { |method_info|
           method = methods[method_info.full_name] ||= {
             name: method_info.full_name,
-            group: @groups.group_of(method_info),
+            group: group_of(method_info),
             self_time: 0.0,
             called: 0,
             call_sites: Hash.new { |hash, key| hash[key] = { called: 0, self_time: 0.0 } },
@@ -122,7 +132,7 @@ module SpeedUp
       ]
       modules.each_with_index { |name, index|
         color = MODULE_COLORS[index % MODULE_COLORS.size]
-        label = name == :global ? 'Profiled block' : name
+        label = { global: 'Profiled block', other: 'Other code' }.fetch(name, name)
         groups << { name: label, self_time: times[name], color: color }
       }
       groups

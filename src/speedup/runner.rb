@@ -40,6 +40,22 @@ module SpeedUp
     end
 
     reports = []
+    # ruby-prof has a flame graph from 2.0. Only HtmlDialog shows it, which
+    # every SketchUp with ruby-prof 2.0 has.
+    if defined?(RubyProf::FlameGraphPrinter)
+      Sketchup.status_text = 'Generating flame graph...'
+      reports << self.write_report('flame_graph', 'Flame graph', 'profup-flame-graph.html') { |file|
+        RubyProf::FlameGraphPrinter.new(result).print(file)
+      }
+    end
+    Sketchup.status_text = 'Generating call stack report...'
+    reports << self.write_report('call_stack', 'Call stack', 'profup-callstack.html') { |file|
+      CallStackPrinter.new(result).print(file)
+    }
+    Sketchup.status_text = 'Generating graph report...'
+    reports << self.write_report('graph', 'Graph', 'profup-graph.html') { |file|
+      RubyProf::GraphHtmlPrinter.new(result).print(file)
+    }
     # SpeedUp's own reports need the call tree that ruby-prof records from 1.0.
     if SummaryPrinter.supported?(result)
       Sketchup.status_text = 'Generating summary...'
@@ -48,23 +64,7 @@ module SpeedUp
       }
       Sketchup.status_text = 'Generating extensions report...'
       reports << self.write_report('extensions', 'Extensions', 'profup-extensions.html') { |file|
-        ExtensionsPrinter.new(result, view: self.extensions_view).print(file)
-      }
-    end
-    Sketchup.status_text = 'Generating graph report...'
-    reports << self.write_report('graph', 'Graph', 'profup-graph.html') { |file|
-      RubyProf::GraphHtmlPrinter.new(result).print(file)
-    }
-    Sketchup.status_text = 'Generating call stack report...'
-    reports << self.write_report('call_stack', 'Call stack', 'profup-callstack.html') { |file|
-      CallStackPrinter.new(result).print(file)
-    }
-    # ruby-prof has a flame graph from 2.0. Only HtmlDialog shows it, which
-    # every SketchUp with ruby-prof 2.0 has.
-    if defined?(RubyProf::FlameGraphPrinter)
-      Sketchup.status_text = 'Generating flame graph...'
-      reports << self.write_report('flame_graph', 'Flame graph', 'profup-flame-graph.html') { |file|
-        RubyProf::FlameGraphPrinter.new(result).print(file)
+        ExtensionsPrinter.new(result).print(file)
       }
     end
 
