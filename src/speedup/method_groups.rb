@@ -61,7 +61,11 @@ module SpeedUp
       # `(eval at C:/path/file.rb:12)`. Other code from `eval`, such as code
       # typed in the Ruby Console, has no file.
       path = path[/\A\(eval at (.+):\d+\)\z/, 1].to_s if path.start_with?('(')
-      return namespace unless path.match?(%r{\A([a-z]:)?[/\\]}i)
+      unless path.match?(%r{\A([a-z]:)?[/\\]}i)
+        # SketchUp defines some API methods with `eval`, and names others
+        # after its own C++ files, such as `runits.cpp` for `Length`.
+        return API_NAMESPACES.include?(root) ? :sketchup : namespace
+      end
 
       # A file outside the extensions isn't extension code, even when it
       # reopens an extension's class.

@@ -3,15 +3,13 @@ require 'speedup/report_page'
 
 module SpeedUp
 
-  # Lists each extension's slowest methods, and the methods that extension
-  # code calls most often.
+  # Lists each extension's slowest methods, and what each of them calls.
   class ExtensionsPrinter
 
     include ReportPage
 
     MAX_METHODS = 15
     MAX_CALLEES = 10
-    MAX_MOST_CALLED = 20
 
     BAR_COLOR = '#7F77DD'.freeze
 
@@ -60,8 +58,6 @@ module SpeedUp
       sections << '<table><tr><td class="empty">No extension code ran.</td></tr></table>' if sections.empty?
       body = <<-HTML
         #{sections.join}
-        <h2>Most called from extensions</h2>
-        #{most_called_table}
         <p class="note">Calls to the same method from the same caller are recorded together, so the line shown is where the first of them was made.</p>
       HTML
       output << page('SpeedUp extensions', measure_mode(@result), body, style: STYLE, script: SCRIPT)
@@ -80,10 +76,8 @@ module SpeedUp
     def collect
       @total = @result.threads.map { |thread| thread.call_tree.total_time }.inject(0.0, :+)
       @extensions = {}
-      @most_called = Hash.new { |hash, key| hash[key] = { time: 0.0, called: 0 } }
       @result.threads.each { |thread|
         thread.methods.each { |method_info|
-          add_most_called(method_info)
           group = group_of(method_info)
           add_method(group, method_info) if @groups.extension?(group)
         }
@@ -129,49 +123,6 @@ module SpeedUp
       }
     end
 
-    # Counts a call for the extension method it was made from. A call made in
-    # a block, such as one given to `Array#each` or `Entities#each`, counts for
-    # the extension method that contains the block. A call the SketchUp API
-    # makes by itself, such as to an observer, doesn't count. ruby-prof gives
-    # such a call no file.
-    #
-    # @param [RubyProf::MethodInfo] method_info
-    def add_most_called(method_info)
-      return if group_of(method_info) == :global
-
-      method_info.call_trees.call_trees.each { |call_tree|
-        sites = [[call_tree.source_file, call_tree.line]]
-        callee_tree = call_tree
-        caller_tree = call_tree.parent
-        while caller_tree && passes_call?(caller_tree, callee_tree)
-          sites << [caller_tree.source_file, caller_tree.line]
-          callee_tree = caller_tree
-          caller_tree = caller_tree.parent
-        end
-        next unless caller_tree && @groups.extension?(group_of(caller_tree.target))
-
-        caller_info = caller_tree.target
-        file, line = sites.find { |site_file, _line| site_file == caller_info.source_file } || sites.last
-        call = @most_called[[method_info.full_name, caller_info.full_name, file, line]]
-        call[:time] += call_tree.total_time
-        call[:called] += call_tree.called
-      }
-    end
-
-    # Whether a call that a Ruby or SketchUp method made on behalf of the code
-    # that called it, by running a block, counts for that code.
-    #
-    # @param [RubyProf::CallTree] caller_tree
-    # @param [RubyProf::CallTree] callee_tree
-    # @return [Boolean]
-    def passes_call?(caller_tree, callee_tree)
-      case group_of(caller_tree.target)
-      when :ruby then true
-      when :sketchup then !callee_tree.source_file.to_s.empty?
-      else false
-      end
-    end
-
     # @param [RubyProf::CallTree] call_tree
     # @yieldparam [RubyProf::MethodInfo] target
     # @return [Boolean] Whether a caller further up the call tree matches.
@@ -205,20 +156,6 @@ module SpeedUp
         HTML
       }
       items << "<tbody>#{more_row(methods.size - MAX_METHODS, '')}</tbody>" if methods.size > MAX_METHODS
-      table('Method', items)
-    end
-
-    # @return [String]
-    def most_called_table
-      calls = @most_called.sort_by { |_key, call| -call[:called] }.first(MAX_MOST_CALLED)
-      return '<table><tr><td class="empty">Extension code made no calls.</td></tr></table>' if calls.empty?
-
-      longest = calls.map { |_key, call| call[:time] }.max
-      items = calls.map { |(name, caller_name, file, line), call|
-        label = %(#{h(method_name(name))} <span class="muted">from</span> ) +
-                "#{h(method_name(caller_name))}#{location(file, line)}"
-        "<tbody>#{row(label, call, longest, '')}</tbody>"
-      }
       table('Method', items)
     end
 

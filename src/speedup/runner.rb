@@ -40,6 +40,14 @@ module SpeedUp
     end
 
     reports = []
+    # SpeedUp's own reports need the call tree that ruby-prof records from 1.0.
+    own_reports = SummaryPrinter.supported?(result)
+    if own_reports
+      Sketchup.status_text = 'Generating summary...'
+      reports << self.write_report('summary', 'Summary', 'profup-summary.html') { |file|
+        SummaryPrinter.new(result).print(file)
+      }
+    end
     # ruby-prof has a flame graph from 2.0. Only HtmlDialog shows it, which
     # every SketchUp with ruby-prof 2.0 has.
     if defined?(RubyProf::FlameGraphPrinter)
@@ -56,12 +64,7 @@ module SpeedUp
     reports << self.write_report('graph', 'Graph', 'profup-graph.html') { |file|
       RubyProf::GraphHtmlPrinter.new(result).print(file)
     }
-    # SpeedUp's own reports need the call tree that ruby-prof records from 1.0.
-    if SummaryPrinter.supported?(result)
-      Sketchup.status_text = 'Generating summary...'
-      reports << self.write_report('summary', 'Summary', 'profup-summary.html') { |file|
-        SummaryPrinter.new(result).print(file)
-      }
+    if own_reports
       Sketchup.status_text = 'Generating extensions report...'
       reports << self.write_report('extensions', 'Extensions', 'profup-extensions.html') { |file|
         ExtensionsPrinter.new(result).print(file)
