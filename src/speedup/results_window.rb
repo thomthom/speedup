@@ -1,3 +1,4 @@
+require 'cgi'
 require 'set'
 require 'uri'
 
@@ -88,13 +89,34 @@ module SpeedUp
     self.write_setting('results_split', [[percent.round, 10].max, 90].min)
   end
 
-  # Shows the graph report and the call stack report side by side.
+  # Returns the id of the report the user last picked in the results window.
   #
-  # @param [String] graph_report
-  # @param [String] callstack_report
-  def self.show_results(graph_report, callstack_report)
-    report = File.join(Sketchup.temp_dir, 'profup-report.html')
-    File.write(report, self.results_html(graph_report, callstack_report))
+  # @return [String]
+  def self.results_report
+    self.read_setting('results_report', 'graph')
+  end
+
+  # @param [String] report_id
+  def self.results_report=(report_id)
+    self.write_setting('results_report', report_id)
+  end
+
+  # Shows the profiling reports. HtmlDialog shows one report at a time, with
+  # a selector at the top. WebDialog, in SketchUp 2014–2016, shows the graph
+  # and the call stack side by side, because its Internet Explorer can't
+  # show the newer page well.
+  #
+  # @param [Array<Hash>] reports Each report's `:id`, `:label` and `:path`.
+  # @param [Float] total_time How long the profiled code ran, in seconds.
+  def self.show_results(reports, total_time)
+    if defined?(UI::HtmlDialog)
+      html = self.selector_html(reports, total_time)
+    else
+      path = ->(report_id) { reports.find { |report| report[:id] == report_id }[:path] }
+      html = self.frameset_html(path.call('graph'), path.call('call_stack'))
+    end
+    page = File.join(Sketchup.temp_dir, 'profup-report.html')
+    File.write(page, html)
 
     # The preferences key changed with the default size, so that the new
     # default is used instead of a size saved by an earlier SpeedUp.
@@ -109,9 +131,11 @@ module SpeedUp
       top: 100,
     }
     # SketchUp remembers the window's size and position under the preferences
-    # key. The split between the reports is saved by SpeedUp.
+    # key. The selected report and the split between the frames are saved by
+    # SpeedUp.
     callbacks = {
       'open_file' => ->(href) { self.open_in_editor(href) },
+      'select_report' => ->(id) { self.results_report = id.to_s },
       'save_split' => ->(percent) { self.results_split = percent.to_f },
     }
     @windows ||= Set.new
@@ -132,16 +156,138 @@ module SpeedUp
       }
       window.set_on_close { @windows.delete(window) }
     end
-    window.set_file(report)
+    window.set_file(page)
     window.show
     # Keeps the window from being garbage collected while it is open.
     @windows << window
   end
 
+  # Returns the page HtmlDialog shows. Each report is loaded once, in a frame of
+  # its own, so that switching between them keeps their scroll position and
+  # the call stack's expanded nodes.
+  #
+  # @param [Array<Hash>] reports
+  # @param [Float] total_time
+  # @return [String]
+  def self.selector_html(reports, total_time)
+    selected = self.results_report
+    selected = reports.first[:id] unless reports.any? { |report| report[:id] == selected }
+    buttons = reports.map { |report|
+      id = CGI.escapeHTML(report[:id])
+      %(<button role="tab" data-report="#{id}" aria-selected="#{report[:id] == selected}">) +
+        "#{CGI.escapeHTML(report[:label])}</button>"
+    }.join("\n")
+    frames = reports.map { |report|
+      id = CGI.escapeHTML(report[:id])
+      css_class = report[:id] == selected ? ' class="selected"' : ''
+      %(<iframe data-report="#{id}"#{css_class} src="#{CGI.escapeHTML(report[:path])}"></iframe>)
+    }.join("\n")
+    info = format('Total %.1f ms', total_time * 1000)
+    <<-HTML
+    <!DOCTYPE html>
+    <html>
+    <head>
+    <meta charset="utf-8">
+    <title>Profiling Results</title>
+    <style>
+      html, body { height: 100%; margin: 0; }
+      body {
+        display: flex;
+        flex-direction: column;
+        font: 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+        color: #333;
+        background: #f5f5f5;
+      }
+      nav {
+        display: flex;
+        align-items: center;
+        padding: 8px 12px;
+        background: #fff;
+        border-bottom: 1px solid #e0e0e0;
+      }
+      nav button {
+        font: inherit;
+        margin-right: 4px;
+        padding: 6px 14px;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: #555;
+        cursor: pointer;
+      }
+      nav button:hover { background: #f0f0f0; }
+      nav button[aria-selected="true"] { background: #e6ebf7; color: #1a3a8f; font-weight: 600; }
+      nav .info { margin-left: auto; font-size: 12px; color: #888; }
+      main { flex: 1; position: relative; }
+      /* Hidden frames keep their size, so that a report that measures itself
+         while hidden, such as the flame graph, is laid out correctly. */
+      iframe {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        border: 0;
+        visibility: hidden;
+      }
+      iframe.selected { visibility: visible; }
+    </style>
+    </head>
+    <body>
+    <nav role="tablist">
+    #{buttons}
+    <span class="info">#{info}</span>
+    </nav>
+    <main>
+    #{frames}
+    </main>
+    <script>
+      function select(id) {
+        for (const button of document.querySelectorAll('nav button')) {
+          button.setAttribute('aria-selected', button.dataset.report === id);
+        }
+        for (const frame of document.querySelectorAll('iframe')) {
+          frame.classList.toggle('selected', frame.dataset.report === id);
+        }
+        sketchup.select_report(id);
+      }
+
+      for (const button of document.querySelectorAll('nav button')) {
+        button.addEventListener('click', () => select(button.dataset.report));
+      }
+
+      // The reports link source files with `file://` URLs. A click on one is
+      // sent to Ruby, which opens the file in the user's editor. Each link
+      // gets its own handler, because the call stack report stops clicks on
+      // its nodes from reaching the document.
+      function hookFileLinks(frame) {
+        for (const link of frame.contentDocument.querySelectorAll('a[href^="file:"]')) {
+          link.addEventListener('click', (event) => {
+            event.preventDefault();
+            sketchup.open_file(link.getAttribute('href'));
+          });
+        }
+      }
+
+      for (const frame of document.querySelectorAll('iframe')) {
+        if (frame.contentDocument && frame.contentDocument.readyState === 'complete') {
+          hookFileLinks(frame);
+        }
+        frame.addEventListener('load', () => hookFileLinks(frame));
+      }
+    </script>
+    </body>
+    </html>
+    HTML
+  end
+
+  # Returns the page WebDialog shows: the graph and the call stack side by
+  # side.
+  #
   # @param [String] graph_report
   # @param [String] callstack_report
   # @return [String]
-  def self.results_html(graph_report, callstack_report)
+  def self.frameset_html(graph_report, callstack_report)
     split = self.results_split
     # The reports link source files with `file://` URLs. A click on one is
     # sent to Ruby, which opens the file in the user's editor. HtmlDialog

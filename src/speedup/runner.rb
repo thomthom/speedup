@@ -26,29 +26,48 @@ module SpeedUp
     profiler = RubyProf::Profile.new(options)
     # Eliminate SpeedUp.profile appearing at the top of the call stack.
     profiler.exclude_singleton_methods!(SpeedUp, :profile)
+    started = Time.now
     begin
       profiler.start
       yield
     ensure
       result = profiler.stop
+      elapsed = Time.now - started
     end
 
-    Sketchup.status_text = "Generating graph report..."
-    graph_report = File.join(Sketchup.temp_dir, 'profup-graph.html')
-    File.open(graph_report, 'w') { |file|
-      printer = RubyProf::GraphHtmlPrinter.new(result)
-      printer.print(file)
+    reports = []
+    Sketchup.status_text = 'Generating graph report...'
+    reports << self.write_report('graph', 'Graph', 'profup-graph.html') { |file|
+      RubyProf::GraphHtmlPrinter.new(result).print(file)
     }
-
-    Sketchup.status_text = "Generating callstack report..."
-    callstack_report = File.join(Sketchup.temp_dir, 'profup-callstack.html')
-    File.open(callstack_report, 'w') { |file|
-      printer = CallStackPrinter.new(result)
-      printer.print(file)
+    Sketchup.status_text = 'Generating call stack report...'
+    reports << self.write_report('call_stack', 'Call stack', 'profup-callstack.html') { |file|
+      CallStackPrinter.new(result).print(file)
     }
+    # ruby-prof has a flame graph from 2.0. Only HtmlDialog shows it, which
+    # every SketchUp with ruby-prof 2.0 has.
+    if defined?(RubyProf::FlameGraphPrinter)
+      Sketchup.status_text = 'Generating flame graph...'
+      reports << self.write_report('flame_graph', 'Flame graph', 'profup-flame-graph.html') { |file|
+        RubyProf::FlameGraphPrinter.new(result).print(file)
+      }
+    end
 
-    Sketchup.status_text = "Profiling done!"
-    self.show_results(graph_report, callstack_report)
+    Sketchup.status_text = 'Profiling done!'
+    self.show_results(reports, elapsed)
+  end
+
+  # Writes a report to SketchUp's temporary folder.
+  #
+  # @param [String] report_id
+  # @param [String] label
+  # @param [String] file_name
+  # @yieldparam [File] file
+  # @return [Hash] The report's `:id`, `:label` and `:path`.
+  def self.write_report(report_id, label, file_name, &block)
+    path = File.join(Sketchup.temp_dir, file_name)
+    File.open(path, 'w', &block)
+    { id: report_id, label: label, path: path }
   end
 
 end # module
