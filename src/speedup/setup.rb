@@ -12,7 +12,7 @@ module SpeedUp
   #
   # @return [String]
   def self.vendored_gems_path
-    precompiled_path = File.join(__dir__, 'precompiled-gems')
+    precompiled_path = File.join(__dir__.dup.force_encoding('UTF-8'), 'precompiled-gems')
     ruby_version = RUBY_VERSION.split('.')[0, 2].join
     ruby_path = File.join(precompiled_path, "Ruby#{ruby_version}")
     platform = Sketchup.platform == :platform_win ? 'win' : 'mac'

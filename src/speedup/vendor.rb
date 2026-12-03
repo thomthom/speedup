@@ -1,6 +1,7 @@
 require 'speedup/os'
 require 'speedup/settings'
 
+require 'English'
 require 'fileutils'
 require 'pathname'
 
@@ -14,7 +15,7 @@ module SpeedUp
   # SpeedUp.prompt_vendor_new_version(verbose: true)
   # SpeedUp.prompt_vendor_new_version(verbose: true, noop: true)
   def self.prompt_vendor_new_version(verbose: false, noop: false)
-    unless self.is_run_from_git_repo?
+    unless self.run_from_git_repo?
       message = 'To vendor a new ruby-gem version SpeedUp must be run from the git repository.'
       UI.messagebox(message)
       return nil
@@ -23,7 +24,8 @@ module SpeedUp
     system_default_dir = IS_WIN ? 'C:/Ruby31-x64/lib/ruby/gems/3.1.0' : "#{ENV['HOME']}/.rvm/gems"
     default_directory = self.read_setting('directory', system_default_dir)
 
-    directory = UI.select_directory(title: 'Select Ruby installation directory', directory: default_directory)
+    # Vendoring runs from the repository in a recent SketchUp.
+    directory = UI.select_directory(title: 'Select Ruby installation directory', directory: default_directory) # rubocop:disable SketchupSuggestions/Compatibility
     return nil if directory.nil?
 
     self.write_setting('directory', directory)
@@ -80,7 +82,7 @@ module SpeedUp
     end
   end # struct
 
-  RUBY_PROF_GEMSPEC_VERSION_PATTERN = /ruby-prof-(\d+\.\d+\.\d+).*\.gemspec$/
+  RUBY_PROF_GEMSPEC_VERSION_PATTERN = /ruby-prof-(\d+\.\d+\.\d+).*\.gemspec$/.freeze
 
   # @param [String] ruby_directory
   def self.find_installed_ruby_gems(gems_directory, verbose: false)
@@ -146,7 +148,7 @@ module SpeedUp
     ruby_version = RUBY_VERSION.split('.')
     ruby_name = "Ruby#{ruby_version[0]}#{ruby_version[1]}"
 
-    precompiled_path = Pathname.new(__dir__).join('precompiled-gems', ruby_name)
+    precompiled_path = Pathname.new(__dir__.dup.force_encoding('UTF-8')).join('precompiled-gems', ruby_name)
     vendor_path = IS_WIN ? precompiled_path.join('win', 'Gems64') : precompiled_path.join('mac', 'Gems')
 
     puts "vendor_path: #{vendor_path}" if verbose
@@ -255,7 +257,7 @@ module SpeedUp
     gems_path.join('extensions', target_platform_name, target_ruby_name)
   end
 
-  SKETCHUP_RUBY_INSTALL_NAME = '@executable_path/../Frameworks/Ruby.framework/Versions/Current/Ruby'
+  SKETCHUP_RUBY_INSTALL_NAME = '@executable_path/../Frameworks/Ruby.framework/Versions/Current/Ruby'.freeze
 
   # @param [Pathname] target_gem_dir
   def self.patch_macos_binaries(target_gem_dir, verbose: self.verbose?, noop: self.noop?)
@@ -263,21 +265,26 @@ module SpeedUp
     pattern = "#{target_gem_dir}/**/*.bundle"
     Dir.glob(pattern) { |binary|
       puts "> Patching #{binary} ..."
-      # TODO:
+      next if noop
+
       ruby_install_name = self.otool_rubylib_path(binary)
       self.change_install_name(binary, ruby_install_name, SKETCHUP_RUBY_INSTALL_NAME)
       new_ruby_install_name = self.otool_rubylib_path(binary)
       unless new_ruby_install_name == SKETCHUP_RUBY_INSTALL_NAME
-        raise "unable to change the Ruby install name of #{binary} from #{ruby_install_name} to #{SKETCHUP_RUBY_INSTALL_NAME} (#{new_ruby_install_name})"
+        raise "unable to change the Ruby install name of #{binary} from #{ruby_install_name} " \
+              "to #{SKETCHUP_RUBY_INSTALL_NAME} (#{new_ruby_install_name})"
       end
-      #
-      # /Users/tthomas2/SourceTree/speedup/src/speedup/precompiled-gems/Ruby27/mac/Gems/gems/ruby-prof-1.4.3/ext/ruby_prof/ruby_prof.bundle:
-      #   /Users/tthomas2/.rvm/rubies/ruby-2.7.2/lib/libruby.2.7.dylib (compatibility version 2.7.0, current version 2.7.2)
-      #   /usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1252.250.1)
-      #
     }
   end
 
+  # Returns the Ruby library that a binary links to, as `otool -L` lists it:
+  #
+  #   .../ruby_prof.bundle:
+  #     /Users/.../.rvm/rubies/ruby-2.7.2/lib/libruby.2.7.dylib (compatibility version 2.7.0, ...)
+  #     /usr/lib/libSystem.B.dylib (compatibility version 1.0.0, ...)
+  #
+  # @param [String] binary
+  # @return [String, nil]
   def self.otool_rubylib_path(binary)
     output = `otool -L "#{binary}"`
     match = output.match(%r{^\s+(.+/libruby\.\d+\.\d+\.dylib)})
@@ -291,8 +298,7 @@ module SpeedUp
 
   def self.change_install_name(binary, original, target)
     output = `install_name_tool -change #{original} #{target} #{binary}`
-    status = $?
-    unless status.exited?
+    unless $CHILD_STATUS.success?
       puts output
       raise "Unable to change install name in #{binary} from #{original} to #{target}"
     end
@@ -316,13 +322,9 @@ module SpeedUp
       return nil if response == IDCANCEL
     end
 
-    # C:/Users/tthomas2/AppData/Roaming/SketchUp/SketchUp 2021/SketchUp/Plugins
-    # C:/Users/tthomas2/AppData/Roaming/SketchUp/SketchUp 2021/SketchUp/Gems64/spesifications/ruby-prof-1.4.2-x64-mingw32.gemspec
-    # C:/Users/tthomas2/AppData/Roaming/SketchUp/SketchUp 2021/SketchUp/Gems64/gems/ruby-prof-1.4.2-x64-mingw32
-    plugins_dir = Pathname.new(Sketchup.find_support_file('Plugins'))
-    sketchup_app_dir = plugins_dir.parent
-    gems_dir_name = IS_WIN ? 'Gems64' : 'Gems'
-    sketchup_gems_root_dir = sketchup_app_dir.join(gems_dir_name)
+    # SketchUp installs gems in its own folder, such as
+    # `%APPDATA%/SketchUp/SketchUp 2021/SketchUp/Gems64`.
+    sketchup_gems_root_dir = Pathname.new(Gem.dir)
     sketchup_gem_specs_dir = sketchup_gems_root_dir.join('specifications')
     sketchup_gem_dir = sketchup_gems_root_dir.join('gems')
     puts "sketchup_gem_specs_dir: #{sketchup_gem_specs_dir} (Exists: #{sketchup_gem_specs_dir.exist?})" if verbose
@@ -398,8 +400,8 @@ module SpeedUp
     gem_name
   end
 
-  def self.is_run_from_git_repo?
-    extension_dir = Pathname.new(__dir__)
+  def self.run_from_git_repo?
+    extension_dir = Pathname.new(__dir__.dup.force_encoding('UTF-8'))
     git_dir = extension_dir.join('..', '..', '.git').expand_path
     git_dir.directory?
   end

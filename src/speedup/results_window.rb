@@ -108,6 +108,9 @@ module SpeedUp
   #
   # @param [Array<Hash>] reports Each report's `:id`, `:label` and `:path`.
   # @param [Float] total_time How long the profiled code ran, in seconds.
+  #
+  # `UI::HtmlDialog` is only used where `defined?` finds it.
+  # rubocop:disable SketchupSuggestions/Compatibility
   def self.show_results(reports, total_time)
     if defined?(UI::HtmlDialog)
       html = self.selector_html(reports, total_time)
@@ -161,6 +164,7 @@ module SpeedUp
     # Keeps the window from being garbage collected while it is open.
     @windows << window
   end
+  # rubocop:enable SketchupSuggestions/Compatibility
 
   # Returns the page HtmlDialog shows. Each report is loaded once, in a frame of
   # its own, so that switching between them keeps their scroll position and

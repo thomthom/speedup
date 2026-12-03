@@ -26,7 +26,7 @@ module SpeedUp
     consts = namespace.constants.map { |const|
       namespace.const_get(const)
     }
-    klasses = consts.select { |object| object.class == Class }
+    klasses = consts.select { |object| object.is_a?(Class) }
     klasses.select! { |klass|
       klass.ancestors.include?(SpeedUp::ProfileTest)
     }
