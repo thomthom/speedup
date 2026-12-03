@@ -12,7 +12,7 @@ module SpeedUp
       klass_menu = menu.add_submenu(profile_klass.test_name)
       klass_menu.add_item('Benchmark') { profile_klass.benchmark }
       klass_menu.add_separator
-      profile_instance = profile_klass.new
+      profile_klass.new
       profile_klass.each_test_with_name { |method, name|
         klass_menu.add_item(name) { profile_klass.run(method) }
       }

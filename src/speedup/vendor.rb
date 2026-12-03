@@ -15,7 +15,7 @@ module SpeedUp
   # SpeedUp.prompt_vendor_new_version(verbose: true, noop: true)
   def self.prompt_vendor_new_version(verbose: false, noop: false)
     unless self.is_run_from_git_repo?
-      message = "To vendor a new ruby-gem version SpeedUp must be run from the git repository."
+      message = 'To vendor a new ruby-gem version SpeedUp must be run from the git repository.'
       UI.messagebox(message)
       return nil
     end
@@ -23,15 +23,12 @@ module SpeedUp
     system_default_dir = IS_WIN ? 'C:/Ruby31-x64/lib/ruby/gems/3.1.0' : "#{ENV['HOME']}/.rvm/gems"
     default_directory = self.read_setting('directory', system_default_dir)
 
-    directory = UI.select_directory(
-      title: "Select Ruby installation directory",
-      directory: default_directory
-    )
+    directory = UI.select_directory(title: 'Select Ruby installation directory', directory: default_directory)
     return nil if directory.nil?
 
     self.write_setting('directory', directory)
 
-    puts "Vendoring ruby-prof into SpeedUp..." if verbose
+    puts 'Vendoring ruby-prof into SpeedUp...' if verbose
 
     gems = self.find_installed_ruby_gems(directory, verbose: verbose)
     gems.sort!
@@ -43,12 +40,12 @@ module SpeedUp
     end
 
     default_gem_name = gems.max.name
-    gem_names = gems.map(&:name).join("|")
+    gem_names = gems.map(&:name).join('|')
 
-    prompts = ["Version"]
+    prompts = ['Version']
     defaults = [default_gem_name]
     list = [gem_names]
-    response = UI.inputbox(prompts, defaults, list, "Choose RubyProf Version")
+    response = UI.inputbox(prompts, defaults, list, 'Choose RubyProf Version')
     return unless response
 
     name = response[0]
@@ -56,20 +53,13 @@ module SpeedUp
 
     begin
       begin
-        self.vendor_new_version(ruby_prof_gem,
-          verbose: verbose,
-          noop: noop
-        )
+        self.vendor_new_version(ruby_prof_gem, verbose: verbose, noop: noop)
       rescue GemAlreadyInstalled
         message = "#{ruby_prof_gem.name} is already vendored into SpeedUp. Remove existing version and install new?"
         response = UI.messagebox(message, MB_YESNO)
         return nil if response == IDNO
 
-        self.vendor_new_version(ruby_prof_gem,
-          override_existing: true,
-          verbose: verbose,
-          noop: noop
-        )
+        self.vendor_new_version(ruby_prof_gem, override_existing: true, verbose: verbose, noop: noop)
       end
     rescue GemInstallationFailed => error
       puts "Error: #{error.message}" if verbose
@@ -104,10 +94,10 @@ module SpeedUp
 
     pattern = "#{gems_directory}/specifications/ruby-prof-*.gemspec"
     ruby_prof_spec_paths = Dir.glob(pattern)
-    puts "find_installed_ruby_gems" if verbose
+    puts 'find_installed_ruby_gems' if verbose
     puts "  pattern: #{pattern}" if verbose
 
-    ruby_prof_specs = ruby_prof_spec_paths.map { |path|
+    ruby_prof_spec_paths.map { |path|
       puts path if verbose
       version = path.match(RUBY_PROF_GEMSPEC_VERSION_PATTERN).captures.first
       name = File.basename(path.to_s, '.*')
@@ -119,8 +109,6 @@ module SpeedUp
 
       RubyProfGem.new(spec_file, gem_dir, version, name)
     }
-
-    ruby_prof_specs
   end
 
   class GemAlreadyInstalled < StandardError; end
@@ -159,11 +147,7 @@ module SpeedUp
     ruby_name = "Ruby#{ruby_version[0]}#{ruby_version[1]}"
 
     precompiled_path = Pathname.new(__dir__).join('precompiled-gems', ruby_name)
-    vendor_path = if IS_WIN
-      precompiled_path.join('win', 'Gems64')
-    else
-      precompiled_path.join('mac', 'Gems')
-    end
+    vendor_path = IS_WIN ? precompiled_path.join('win', 'Gems64') : precompiled_path.join('mac', 'Gems')
 
     puts "vendor_path: #{vendor_path}" if verbose
     vendor_path.mkpath unless noop
@@ -184,9 +168,9 @@ module SpeedUp
     target_extensions_dir = self.precompiled_extensions_path(target_gems_dir).join(ruby_prof_gem.name)
     puts "target_extensions_dir: #{target_extensions_dir} (Exists: #{target_extensions_dir.exist?})" if verbose
 
-    if target_gem_spec.exist? || target_gem_dir.exist?|| target_extensions_dir.exist?
+    if target_gem_spec.exist? || target_gem_dir.exist? || target_extensions_dir.exist?
       if override_existing
-        puts "Removing existing gem..." if verbose
+        puts 'Removing existing gem...' if verbose
         unless noop
           target_gem_spec.delete if target_gem_spec.exist?
           target_gem_dir.rmtree if target_gem_dir.exist?
@@ -206,13 +190,13 @@ module SpeedUp
       end
     end
 
-    puts "Installing gem..." if verbose
+    puts 'Installing gem...' if verbose
     unless noop
       FileUtils.copy_entry(ruby_prof_gem.gemspec.to_s, target_gem_spec.to_s)
       FileUtils.copy_entry(ruby_prof_gem.gem_dir.to_s, target_gem_dir.to_s)
 
       if source_extensions_dir
-        puts "Installing extensions directory..." if verbose
+        puts 'Installing extensions directory...' if verbose
         puts "> Source: #{source_extensions_dir}" if verbose
         puts "> Target: #{target_extensions_dir}" if verbose
 
@@ -235,7 +219,7 @@ module SpeedUp
         raise GemInstallationFailed, "#{target_gem_dir} was not installed."
       end
 
-      puts "Cleanup redundant directories..." if verbose
+      puts 'Cleanup redundant directories...' if verbose
       %w[bin test].each { |sub_path|
         path = target_gem_dir.join(sub_path)
         next unless path.directory?
@@ -266,7 +250,7 @@ module SpeedUp
 
   def self.precompiled_extensions_path(gems_path)
     target_platform_name = Gem::Platform.local.to_s
-    x, y, z = RUBY_VERSION.split('.')
+    x, y = RUBY_VERSION.split('.')
     target_ruby_name = "#{x}.#{y}.0"
     gems_path.join('extensions', target_platform_name, target_ruby_name)
   end
@@ -286,23 +270,22 @@ module SpeedUp
       unless new_ruby_install_name == SKETCHUP_RUBY_INSTALL_NAME
         raise "unable to change the Ruby install name of #{binary} from #{ruby_install_name} to #{SKETCHUP_RUBY_INSTALL_NAME} (#{new_ruby_install_name})"
       end
-=begin
-
-/Users/tthomas2/SourceTree/speedup/src/speedup/precompiled-gems/Ruby27/mac/Gems/gems/ruby-prof-1.4.3/ext/ruby_prof/ruby_prof.bundle:
-	/Users/tthomas2/.rvm/rubies/ruby-2.7.2/lib/libruby.2.7.dylib (compatibility version 2.7.0, current version 2.7.2)
-	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1252.250.1)
-
-=end
+      #
+      # /Users/tthomas2/SourceTree/speedup/src/speedup/precompiled-gems/Ruby27/mac/Gems/gems/ruby-prof-1.4.3/ext/ruby_prof/ruby_prof.bundle:
+      #   /Users/tthomas2/.rvm/rubies/ruby-2.7.2/lib/libruby.2.7.dylib (compatibility version 2.7.0, current version 2.7.2)
+      #   /usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1252.250.1)
+      #
     }
   end
 
   def self.otool_rubylib_path(binary)
     output = `otool -L "#{binary}"`
-    match = output.match(/^\s+(.+\/libruby\.\d+\.\d+\.dylib)/)
+    match = output.match(%r{^\s+(.+/libruby\.\d+\.\d+\.dylib)})
     if match.nil?
       match = output.match(/(#{SKETCHUP_RUBY_INSTALL_NAME})/)
     end
     return nil if match.nil? || match.captures[0].nil?
+
     match.captures[0].strip
   end
 
@@ -321,12 +304,12 @@ module SpeedUp
   end
 
   def self.remove_installed_ruby_prof_from_sketchup(verbose: false, noop: false)
-    message = "Uninstall all ruby-prof gems installed in you SketchUp Gems directory?"
+    message = 'Uninstall all ruby-prof gems installed in you SketchUp Gems directory?'
     response = UI.messagebox(message, MB_OKCANCEL)
     return nil if response == IDCANCEL
 
     if Sketchup.platform == :platform_win && self.load_ruby_prof?
-      message = "SpeedUp might not be able to uninstall all versions of ruby-prof "\
+      message = 'SpeedUp might not be able to uninstall all versions of ruby-prof '\
         "if it's already loaded. You might have to disable loading of ruby-prof "\
         "and restart SketchUp.\n\nContinue?"
       response = UI.messagebox(message, MB_OKCANCEL)
@@ -382,7 +365,7 @@ module SpeedUp
     end
 
     if uninstalled.empty? && failed.empty?
-      UI.messagebox("No ruby-prof versions where found.")
+      UI.messagebox('No ruby-prof versions where found.')
     end
     nil
   end
@@ -390,7 +373,7 @@ module SpeedUp
   def self.uninstall_gem_from_sketchup(spec_path: nil, gem_path: nil, verbose: false, noop: false)
     puts "spec_path: #{spec_path}" if verbose
     puts "gem_path: #{gem_path}" if verbose
-    raise "must provide spec_path or gem_path" if spec_path.nil? && gem_path.nil?
+    raise 'must provide spec_path or gem_path' if spec_path.nil? && gem_path.nil?
 
     if spec_path
       gem_name = File.basename(spec_path.to_s, '.*')

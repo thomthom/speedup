@@ -11,7 +11,7 @@ if defined?(RubyProf)
       class CallStackPrinter < RubyProf::CallStackPrinter
 
         def print_header
-          @output.puts "<html><head>"
+          @output.puts '<html><head>'
           @output.puts '<meta http-equiv="X-UA-Compatible" content="IE=edge"/>'
           @output.puts '<meta http-equiv="content-type" content="text/html; charset=utf-8">'
           @output.puts "<title>#{h title}</title>"
@@ -25,13 +25,13 @@ if defined?(RubyProf)
 
         def print_css
           super
-          @output.puts <<-end_css
+          @output.puts <<-END_CSS
             <style type="text/css">
             body {
               font-family: sans-serif;
             }
             </style>
-          end_css
+          END_CSS
         end
 
       end # class

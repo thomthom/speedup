@@ -15,9 +15,10 @@ module SpeedUp
       def self.sort(enumerable)
         enumerable.sort_by { |item| self.naturalized(item) }
       end
+
       def self.naturalized(item)
         string = item.to_s
-        string.scan(/[^\d\.]+|[\d\.]+/).collect { |f| f.match(/\d+(\.\d+)?/) ? f.to_f : f }
+        string.scan(/[^\d.]+|[\d.]+/).collect { |f| f.match(/\d+(\.\d+)?/) ? f.to_f : f }
       end
     end # module
 

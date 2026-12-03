@@ -1,4 +1,4 @@
-require 'sketchup.rb'
+require 'sketchup'
 
 module SpeedUp
 
@@ -11,7 +11,7 @@ module SpeedUp
   if self.load_ruby_prof?
     begin
       self.activate_ruby_prof
-      require "ruby-prof"
+      require 'ruby-prof'
       puts "SpeedUp loaded RubyProf #{RubyProf::VERSION}" if self.verbose?
     rescue LoadError => error
       version = self.vendored_ruby_prof_version
@@ -28,7 +28,7 @@ module SpeedUp
       puts error.message if self.verbose?
     end
   else
-    puts "Note: SpeedUp did not load ruby-prof as this is suppressed by Develop settings."
+    puts 'Note: SpeedUp did not load ruby-prof as this is suppressed by Develop settings.'
   end
 
   if defined?(RubyProf)
@@ -84,21 +84,21 @@ module SpeedUp
 
     develop_menu.add_separator
 
-    id = develop_menu.add_item("Load ruby-prof") {
+    id = develop_menu.add_item('Load ruby-prof') {
       self.toggle_ruby_prof_loading
     }
     develop_menu.set_validation_proc(id) {
       self.load_ruby_prof? ? MF_CHECKED : MF_ENABLED
     }
 
-    id = develop_menu.add_item("Verbose") {
+    id = develop_menu.add_item('Verbose') {
       self.toggle_verbose
     }
     develop_menu.set_validation_proc(id) {
       self.verbose? ? MF_CHECKED : MF_ENABLED
     }
 
-    id = develop_menu.add_item("Noop") {
+    id = develop_menu.add_item('Noop') {
       self.toggle_noop
     }
     develop_menu.set_validation_proc(id) {

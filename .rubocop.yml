@@ -10,7 +10,9 @@ AllCops:
   Exclude:
   - src/speedup/precompiled-gems/**/*
   - src/speedup/js/**/*
-  NewCops: enable
+  # Cops added to RuboCop after the SketchUp style was written would apply
+  # RuboCop's own defaults.
+  NewCops: disable
   SuggestExtensions: false
   SketchUp:
     SourcePath: src

@@ -1,6 +1,6 @@
 require 'fileutils'
 
-require 'sketchup.rb'
+require 'sketchup'
 
 
 module SpeedUp
@@ -16,11 +16,7 @@ module SpeedUp
     ruby_version = RUBY_VERSION.split('.')[0, 2].join
     ruby_path = File.join(precompiled_path, "Ruby#{ruby_version}")
     platform = Sketchup.platform == :platform_win ? 'win' : 'mac'
-    gems_folder_name = if Sketchup.platform == :platform_win
-      "Gems#{POINTER_SIZE}"
-    else
-      "Gems"
-    end
+    gems_folder_name = Sketchup.platform == :platform_win ? "Gems#{POINTER_SIZE}" : 'Gems'
     File.join(ruby_path, platform, gems_folder_name)
   end
 
@@ -119,7 +115,7 @@ module SpeedUp
 
     puts '> Installing...'
     Sketchup::Console.send(:public, :puts)
-    FileUtils.copy_entry(gems_source, destination, preserve = false)
+    FileUtils.copy_entry(gems_source, destination)
 
     begin
       puts '> Loading...'
