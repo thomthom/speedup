@@ -120,6 +120,24 @@ Profiling adds overhead to the code you run. If you want to get a notion of the 
 
 ![Benchmarking in SketchUp](docs/images/benchmarking.png)
 
+When the tests of a class compare alternatives, mark each test with `compare`, to say which group it belongs to and which variant it is. Tools that chart benchmarks, such as the SketchUp bridge in [sketchup-extension-vscode-project](https://github.com/thomthom/sketchup-extension-vscode-project), then draw the tests of a group side by side, with a color for each variant. `compare` applies to the test defined right after it. Loading the class raises an error when a `compare` isn't followed by a test, or when two tests have the same group and variant.
+
+```ruby
+class PR_SoftSelection < SpeedUp::ProfileTest
+
+  compare group: '250 mm', variant: 'plain'
+  def profile_radius_250
+    @selection.radius = 250.mm
+  end
+
+  compare group: '250 mm', variant: 'connected'
+  def profile_radius_250_connected
+    @selection_connected.radius = 250.mm
+  end
+
+end # class
+```
+
 ## Running from the console
 
 For quick profiling that you don't want to save with the project and run again later, SpeedUp can be used from the Ruby Console.
