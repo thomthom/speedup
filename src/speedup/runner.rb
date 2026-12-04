@@ -10,6 +10,28 @@ require 'speedup/summary_printer'
 
 module SpeedUp
 
+  # Leaves the methods of a module or class out of every later profile. Use it
+  # for code that runs alongside the profiled code but isn't part of it, such as
+  # a tool's own observers. Their time counts towards the methods that call
+  # them. Profiles made with ruby-prof 0.16 and older still include them, as it
+  # can't exclude methods.
+  #
+  # @example
+  #   SpeedUp.exclude(MyTool::ModelChangeObserver)
+  #
+  # @param [Module] mod Its own instance methods and singleton methods are
+  #   excluded, including methods defined after this call.
+  # @return [nil]
+  def self.exclude(mod)
+    self.excluded_modules << mod unless self.excluded_modules.include?(mod)
+    nil
+  end
+
+  # @return [Array<Module>]
+  def self.excluded_modules
+    @excluded_modules ||= []
+  end
+
   # @param [Boolean] show_results Whether to write the reports and show them in
   #   the Profiling Results window.
   # @return [ProfileRun, nil] `nil` when ruby-prof isn't loaded.
@@ -38,10 +60,12 @@ module SpeedUp
                  RubyProf::Profile.new(options)
                end
     # Eliminate SpeedUp.profile and the profile test runner appearing at the
-    # top of the call stack. ruby-prof 0.16 and older can't exclude methods.
+    # top of the call stack, and leave out the modules given to SpeedUp.exclude.
+    # ruby-prof 0.16 and older can't exclude methods.
     if profiler.respond_to?(:exclude_singleton_methods!)
       profiler.exclude_singleton_methods!(SpeedUp, :profile)
       profiler.exclude_singleton_methods!(ProfileTest, :run)
+      self.excluded_modules.each { |mod| self.exclude_module(profiler, mod) }
     end
     started = Time.now
     begin
@@ -60,6 +84,16 @@ module SpeedUp
     self.show_profile_reports(result, summary, elapsed) if show_results
     Sketchup.status_text = 'Profiling done!'
     ProfileRun.new(elapsed, summary)
+  end
+
+  # @param [RubyProf::Profile] profiler
+  # @param [Module] mod
+  def self.exclude_module(profiler, mod)
+    methods = mod.instance_methods(false) + mod.private_instance_methods(false)
+    profiler.exclude_methods!(mod, *methods)
+    singleton = mod.singleton_class
+    methods = singleton.instance_methods(false) + singleton.private_instance_methods(false)
+    profiler.exclude_singleton_methods!(mod, *methods)
   end
 
   # Writes the reports of a profile run to a folder of their own, and shows
