@@ -1,4 +1,5 @@
 require 'cgi'
+require 'fileutils'
 require 'set'
 require 'uri'
 
@@ -108,17 +109,19 @@ module SpeedUp
   #
   # @param [Array<Hash>] reports Each report's `:id`, `:label` and `:path`.
   # @param [Float] total_time How long the profiled code ran, in seconds.
+  # @param [String] folder The folder of the profile run, which is removed when
+  #   the window closes.
   #
   # `UI::HtmlDialog` is only used where `defined?` finds it.
   # rubocop:disable SketchupSuggestions/Compatibility
-  def self.show_results(reports, total_time)
+  def self.show_results(reports, total_time, folder)
     if defined?(UI::HtmlDialog)
       html = self.selector_html(reports, total_time)
     else
       path = ->(report_id) { reports.find { |report| report[:id] == report_id }[:path] }
       html = self.frameset_html(path.call('graph'), path.call('call_stack'))
     end
-    page = File.join(Sketchup.temp_dir, 'profup-report.html')
+    page = File.join(folder, 'profup-report.html')
     File.write(page, html)
 
     # The preferences key changed with the default size, so that the new
@@ -147,7 +150,7 @@ module SpeedUp
       callbacks.each { |name, callback|
         window.add_action_callback(name) { |_context, value| callback.call(value) }
       }
-      window.set_on_closed { @windows.delete(window) }
+      window.set_on_closed { self.results_closed(window, folder) }
     else
       window = UI::WebDialog.new(options)
       # The value is URI-encoded, because Internet Explorer can encode `skp:`
@@ -157,7 +160,7 @@ module SpeedUp
           callback.call(URI.decode_www_form_component(encoded))
         }
       }
-      window.set_on_close { @windows.delete(window) }
+      window.set_on_close { self.results_closed(window, folder) }
     end
     window.set_file(page)
     window.show
@@ -165,6 +168,13 @@ module SpeedUp
     @windows << window
   end
   # rubocop:enable SketchupSuggestions/Compatibility
+
+  # @param [UI::HtmlDialog, UI::WebDialog] window
+  # @param [String] folder
+  def self.results_closed(window, folder)
+    @windows.delete(window)
+    FileUtils.rm_rf(folder)
+  end
 
   # Returns the page HtmlDialog shows. Each report is loaded once, in a frame of
   # its own, so that switching between them keeps their scroll position and

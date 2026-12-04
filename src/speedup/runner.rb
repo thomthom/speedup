@@ -1,3 +1,5 @@
+require 'fileutils'
+
 require 'speedup/callstack_printer'
 require 'speedup/profile_test'
 require 'speedup/results_window'
@@ -45,11 +47,12 @@ module SpeedUp
       elapsed = Time.now - started
     end
 
+    folder = self.create_report_folder
     reports = []
     # The summary needs the call tree that ruby-prof records from 1.0.
     if SummaryPrinter.supported?(result)
       Sketchup.status_text = 'Generating summary...'
-      reports << self.write_report('summary', 'Summary', 'profup-summary.html') { |file|
+      reports << self.write_report(folder, 'summary', 'Summary', 'profup-summary.html') { |file|
         SummaryPrinter.new(result).print(file)
       }
     end
@@ -57,34 +60,80 @@ module SpeedUp
     # every SketchUp with ruby-prof 2.0 has.
     if defined?(RubyProf::FlameGraphPrinter)
       Sketchup.status_text = 'Generating flame graph...'
-      reports << self.write_report('flame_graph', 'Flame graph', 'profup-flame-graph.html') { |file|
+      reports << self.write_report(folder, 'flame_graph', 'Flame graph', 'profup-flame-graph.html') { |file|
         RubyProf::FlameGraphPrinter.new(result).print(file)
       }
     end
     Sketchup.status_text = 'Generating call stack report...'
-    reports << self.write_report('call_stack', 'Call stack', 'profup-callstack.html') { |file|
+    reports << self.write_report(folder, 'call_stack', 'Call stack', 'profup-callstack.html') { |file|
       CallStackPrinter.new(result).print(file)
     }
     Sketchup.status_text = 'Generating graph report...'
-    reports << self.write_report('graph', 'Graph', 'profup-graph.html') { |file|
+    reports << self.write_report(folder, 'graph', 'Graph', 'profup-graph.html') { |file|
       RubyProf::GraphHtmlPrinter.new(result).print(file)
     }
 
     Sketchup.status_text = 'Profiling done!'
-    self.show_results(reports, elapsed)
+    self.show_results(reports, elapsed, folder)
   end
 
-  # Writes a report to SketchUp's temporary folder.
+  # Writes a report to the folder of a profile run.
   #
+  # @param [String] folder
   # @param [String] report_id
   # @param [String] label
   # @param [String] file_name
   # @yieldparam [File] file
   # @return [Hash] The report's `:id`, `:label` and `:path`.
-  def self.write_report(report_id, label, file_name, &block)
-    path = File.join(Sketchup.temp_dir, file_name)
+  def self.write_report(folder, report_id, label, file_name, &block)
+    path = File.join(folder, file_name)
     File.open(path, 'w', &block)
     { id: report_id, label: label, path: path }
+  end
+
+  # Creates a folder for the reports of one profile run, so that a results
+  # window keeps showing its own run's reports after the next run. Its name
+  # starts with the process id, because every running SketchUp shares the
+  # temporary folder.
+  #
+  # @return [String]
+  def self.create_report_folder
+    self.remove_abandoned_report_folders
+    name = "#{Process.pid}-#{(Time.now.to_f * 1000).round}"
+    folder = File.join(self.reports_root, name)
+    FileUtils.mkdir_p(folder)
+    folder
+  end
+
+  # @return [String] The folder that holds the folders of the profile runs.
+  def self.reports_root
+    File.join(Sketchup.temp_dir, 'SpeedUp')
+  end
+
+  # Removes the report folders of SketchUp processes that have ended. A
+  # results window removes its folder when it closes, but a window that is
+  # open when SketchUp quits or crashes leaves its folder behind.
+  def self.remove_abandoned_report_folders
+    root = self.reports_root
+    return unless File.directory?(root)
+
+    Dir.entries(root).each { |name|
+      pid = name[/\A\d+(?=-)/]
+      next if pid.nil? || self.process_running?(pid.to_i)
+
+      FileUtils.rm_rf(File.join(root, name))
+    }
+  end
+
+  # @param [Integer] pid
+  def self.process_running?(pid)
+    Process.kill(0, pid)
+    true
+  rescue Errno::ESRCH
+    false
+  rescue Errno::EPERM
+    # The process exists, but belongs to another user.
+    true
   end
 
 end # module
