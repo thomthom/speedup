@@ -1,14 +1,19 @@
 require 'fileutils'
 
 require 'speedup/callstack_printer'
+require 'speedup/profile_run'
 require 'speedup/profile_test'
 require 'speedup/results_window'
+require 'speedup/summary'
 require 'speedup/summary_printer'
 
 
 module SpeedUp
 
-  def self.profile(&block)
+  # @param [Boolean] show_results Whether to write the reports and show them in
+  #   the Profiling Results window.
+  # @return [ProfileRun, nil] `nil` when ruby-prof isn't loaded.
+  def self.profile(show_results: true, &block)
     unless defined?(RubyProf)
       UI.messagebox('ruby-prof is not loaded. Run SpeedUp > Setup to install it.')
       return
@@ -47,13 +52,29 @@ module SpeedUp
       elapsed = Time.now - started
     end
 
+    summary = nil
+    if Summary.supported?(result)
+      Sketchup.status_text = 'Summarizing...'
+      summary = Summary.new(result)
+    end
+    self.show_profile_reports(result, summary, elapsed) if show_results
+    Sketchup.status_text = 'Profiling done!'
+    ProfileRun.new(elapsed, summary)
+  end
+
+  # Writes the reports of a profile run to a folder of their own, and shows
+  # them in the Profiling Results window.
+  #
+  # @param [RubyProf::Profile] result
+  # @param [Summary, nil] summary
+  # @param [Float] elapsed
+  def self.show_profile_reports(result, summary, elapsed)
     folder = self.create_report_folder
     reports = []
-    # The summary needs the call tree that ruby-prof records from 1.0.
-    if SummaryPrinter.supported?(result)
+    if summary
       Sketchup.status_text = 'Generating summary...'
       reports << self.write_report(folder, 'summary', 'Summary', 'profup-summary.html') { |file|
-        SummaryPrinter.new(result).print(file)
+        SummaryPrinter.new(summary).print(file)
       }
     end
     # ruby-prof has a flame graph from 2.0. Only HtmlDialog shows it, which
@@ -72,8 +93,6 @@ module SpeedUp
     reports << self.write_report(folder, 'graph', 'Graph', 'profup-graph.html') { |file|
       RubyProf::GraphHtmlPrinter.new(result).print(file)
     }
-
-    Sketchup.status_text = 'Profiling done!'
     self.show_results(reports, elapsed, folder)
   end
 

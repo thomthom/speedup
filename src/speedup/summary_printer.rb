@@ -1,19 +1,12 @@
-require 'speedup/method_groups'
 require 'speedup/report_page'
 
 module SpeedUp
 
-  # Shows which extensions the time went to, the hot path through the call
-  # tree, and the SketchUp API calls that took the most time.
-  #
-  # Ruby code runs several times slower under the profiler than SketchUp API
-  # calls, whose times are close to what they are without it.
+  # Writes the Summary report, which shows the figures of a {Summary}.
   class SummaryPrinter
 
     include ReportPage
 
-    MAX_HOT_CALLS = 6
-    MAX_API_CALLS = 10
     # The rest of the API calls are shown when the user asks for them.
     SHOWN_API_CALLS = 5
 
@@ -92,23 +85,14 @@ module SpeedUp
       });
     JS
 
-    # @param [RubyProf::Profile] result
-    def self.supported?(result)
-      thread = result.threads.first
-      method = thread && thread.methods.first
-      method.nil? || method.respond_to?(:call_trees)
-    end
-
-    # @param [RubyProf::Profile] result
-    def initialize(result)
-      @result = result
-      @groups = MethodGroups.new
-      @group_cache = {}
+    # @param [Summary] summary
+    def initialize(summary)
+      @summary = summary
+      @total = summary.total
     end
 
     # @param [IO] output
     def print(output)
-      collect
       body = <<-HTML
         <h2>Time by extension</h2>
         <div class="extensions">
@@ -122,118 +106,21 @@ module SpeedUp
         <h2>Slowest SketchUp API calls</h2>
         #{api_table}
       HTML
-      output << page('SpeedUp summary', measure_mode(@result), body, style: STYLE, script: SCRIPT)
+      output << page('SpeedUp summary', @summary.measure_mode, body, style: STYLE, script: SCRIPT)
     end
 
     private
 
-    # @param [RubyProf::MethodInfo] method_info
-    # @return [Symbol, String]
-    def group_of(method_info)
-      @group_cache.fetch(method_info.full_name) {
-        @group_cache[method_info.full_name] = @groups.group_of(method_info)
-      }
-    end
-
-    def collect
-      @total = 0.0
-      @extensions = Hash.new(0.0)
-      @api_calls = Hash.new { |hash, key| hash[key] = { time: 0.0, called: 0, block: false } }
-      @result.threads.each { |thread|
-        @total += thread.call_tree.total_time
-        add_extension_times(thread.call_tree)
-        thread.methods.each { |method_info|
-          next unless group_of(method_info) == :sketchup
-
-          method_info.call_trees.call_trees.each { |call_tree|
-            add_api_call(method_info, call_tree)
-          }
-        }
-      }
-    end
-
-    # Gives the time of every method to the extension whose code is nearest
-    # above it in the call tree, or to other code. The time of a SketchUp API
-    # or Ruby method goes to the extension that called it.
-    #
-    # @param [RubyProf::CallTree] root
-    def add_extension_times(root)
-      # A call tree can be as deep as the profiled code's recursion, so it is
-      # walked without recursion.
-      stack = [[root, nil]]
-      until stack.empty?
-        call_tree, extension = stack.pop
-        group = group_of(call_tree.target)
-        extension = group if @groups.extension?(group)
-        @extensions[extension || :other] += call_tree.self_time
-        call_tree.children.each { |child| stack << [child, extension] }
-      end
-    end
-
-    # API calls from an extension's compiled code count too, without a line.
-    #
-    # @param [RubyProf::MethodInfo] method_info
-    # @param [RubyProf::CallTree] call_tree
-    def add_api_call(method_info, call_tree)
-      caller_info, file, line = call_site(call_tree)
-      return if caller_info.nil?
-
-      api_call = @api_calls[[method_info.full_name, file, line, caller_info.full_name]]
-      api_call[:time] += call_tree.self_time
-      api_call[:called] += call_tree.called
-      # An API method that ran a block, such as `Entities#each`, counts the
-      # block's own time as its own.
-      api_call[:block] ||= call_tree.children.any? { |child| same_file?(child.source_file, caller_info.source_file) }
-    end
-
-    # Finds the code a call was made from, which isn't Ruby or the SketchUp
-    # API. A call made in a block, such as one given to `Array#each` or
-    # `Entities#each`, was made from the method that contains the block. A
-    # call the SketchUp API makes by itself, such as to an observer, wasn't
-    # made from any code. ruby-prof gives such a call no file, or the name
-    # of SketchUp's own code, such as `(eval at SketchUp:49)`.
-    #
-    # @param [RubyProf::CallTree] call_tree
-    # @return [Array, nil] The calling method's info, and the file and line of
-    #   the call.
-    def call_site(call_tree)
-      trees = [call_tree]
-      caller_tree = call_tree.parent
-      while caller_tree && %i[ruby sketchup].include?(group_of(caller_tree.target))
-        trees << caller_tree
-        caller_tree = caller_tree.parent
-      end
-      return nil if caller_tree.nil?
-
-      caller_info = caller_tree.target
-      by_sketchup = trees.each_cons(2).any? { |callee_tree, api_tree|
-        group_of(api_tree.target) == :sketchup && !same_file?(callee_tree.source_file, caller_info.source_file)
-      }
-      return nil if by_sketchup
-
-      sites = trees.map { |tree| [tree.source_file, tree.line] }
-      file, line = sites.find { |site_file, _line| site_file == caller_info.source_file } || sites.last
-      [caller_info, file, line]
-    end
-
-    # Calls from C code have no file. Code typed in the Ruby Console has a
-    # name such as `(eval)` in place of a file.
-    #
-    # @param [String, nil] file
-    # @param [String, nil] other_file
-    # @return [Boolean]
-    def same_file?(file, other_file)
-      !file.to_s.empty? && file == other_file
-    end
-
     # @return [Array<Hash>] `:name`, `:time` and `:color` of each extension,
     #   and of other code last.
     def segments
-      names = (@extensions.keys - [:other]).sort_by { |name| -@extensions[name] }
-      segments = names.each_with_index.map { |name, index|
-        { name: name, time: @extensions[name], color: EXTENSION_COLORS[index % EXTENSION_COLORS.size] }
+      extensions = @summary.extensions.select { |extension| extension[:name] }
+      segments = extensions.each_with_index.map { |extension, index|
+        color = EXTENSION_COLORS[index % EXTENSION_COLORS.size]
+        { name: extension[:name], time: extension[:time], color: color }
       }
-      segments << { name: 'Other code', time: @extensions[:other], color: OTHER_COLOR } if @extensions.key?(:other)
+      other = @summary.extensions.find { |extension| extension[:name].nil? }
+      segments << { name: 'Other code', time: other[:time], color: OTHER_COLOR } if other
       segments
     end
 
@@ -259,123 +146,24 @@ module SpeedUp
 
     # @return [String]
     def hot_path_table
-      path, calls = hot_path
-      return empty_table('Nothing was profiled.') if path.empty?
+      return empty_table('Nothing was profiled.') if @summary.hot_path.empty?
 
-      rows = path.each_with_index.map { |(call, self_time), depth|
-        hot_path_row(call, self_time, depth, hot: depth == path.size - 1)
-      }
-      calls.sort_by { |call| -total_time(call) }.first(MAX_HOT_CALLS).each { |call|
-        _calls, self_time = calls_made(call)
-        rows << hot_path_row(call, self_time, path.size)
-      }
+      rows = @summary.hot_path.map { |row| hot_path_row(row) }
       table(['Method', '', 'Total %', 'Self %', 'Calls', 'Line'], rows)
     end
 
-    # Follows the call that took the most time down the call tree, as long as
-    # it took more than half of the time of the method that made it. The path
-    # ends at a method that spends most of the time itself, or that splits it
-    # among several calls.
-    #
-    # A call is the call trees of the calls one method made to another, which
-    # ruby-prof records apart when they were made from different blocks.
-    #
-    # @return [Array] Each call on the path, from the top, with its method's
-    #   own time, and the calls made by the last of them.
-    def hot_path
-      thread = @result.threads.max_by { |profiled_thread| profiled_thread.call_tree.total_time }
-      return [[], []] if thread.nil?
-
-      path = []
-      call = [thread.call_tree]
-      loop {
-        calls, self_time = calls_made(call)
-        path << [call, self_time]
-        heaviest = calls.max_by { |made| total_time(made) }
-        return [path, calls] if heaviest.nil? || total_time(heaviest) <= total_time(call) / 2
-
-        call = heaviest
-      }
-    end
-
-    # Returns the calls a method made. The calls made by the blocks it gave to
-    # Ruby and SketchUp API methods, such as `Array#each`, take the place of
-    # those methods. The rest of their time, including the calls they make
-    # themselves, counts as the method's own.
-    #
-    # @param [Array<RubyProf::CallTree>] call The call trees of one method.
-    # @return [Array] The calls, each an array of call trees, and the method's
-    #   own time.
-    def calls_made(call)
-      file = call.first.target.source_file
-      self_time = call.sum(&:self_time)
-      calls = []
-      stack = call.flat_map(&:children)
-      until stack.empty?
-        child = stack.pop
-        unless ran_block?(child, file)
-          calls << child
-          next
-        end
-
-        self_time += child.self_time
-        child.children.each { |grandchild|
-          if same_file?(grandchild.source_file, file) || ran_block?(grandchild, file)
-            stack << grandchild
-          else
-            self_time += grandchild.total_time
-          end
-        }
-      end
-      [calls.group_by { |call_tree| call_tree.target.full_name }.values, self_time]
-    end
-
-    # Whether a Ruby or SketchUp API method ran a block written in a file.
-    # Some run it from another Ruby method, as `Enumerable#find` does from
-    # `Array#each`.
-    #
-    # @param [RubyProf::CallTree] call_tree
-    # @param [String, nil] file
-    # @return [Boolean]
-    def ran_block?(call_tree, file)
-      return false if file.to_s.empty?
-
-      stack = [call_tree]
-      until stack.empty?
-        node = stack.pop
-        next unless %i[ruby sketchup].include?(group_of(node.target))
-        return true if node.children.any? { |child| child.source_file == file }
-
-        stack.concat(node.children)
-      end
-      false
-    end
-
-    # @param [Array<RubyProf::CallTree>] call
-    # @return [Float]
-    def total_time(call)
-      call.sum(&:total_time)
-    end
-
-    # The line shown is that of the call tree that took the most time.
-    #
-    # @param [Array<RubyProf::CallTree>] call
-    # @param [Float] self_time
-    # @param [Integer] depth
-    # @param [Boolean] hot Whether the hot path ends here.
+    # @param [Hash] row
     # @return [String]
-    def hot_path_row(call, self_time, depth, hot: false)
-      target = call.first.target
-      label = group_of(target) == :global ? '<span class="muted">Profiled block</span>' : short_name(target.full_name)
-      _caller_info, file, line = call_site(call.max_by(&:total_time))
-      link = file.to_s.empty? ? '' : source_link(file, line)
+    def hot_path_row(row)
+      label = row[:method] ? short_name(row[:method]) : '<span class="muted">Profiled block</span>'
+      link = row[:file].to_s.empty? ? '' : source_link(row[:file], row[:line])
       <<-HTML
         <tr>
-          <td class="method" style="padding-left: #{12 + (depth * 16)}px">#{FLAME if hot}#{label}</td>
-          <td class="bar">#{bar_cell(100.0 * total_time(call) / @total)}</td>
-          <td class="number">#{h(percent(total_time(call), @total))}</td>
-          <td class="number">#{h(percent(self_time, @total))}</td>
-          <td class="number">#{call.sum(&:called)}</td>
+          <td class="method" style="padding-left: #{12 + (row[:depth] * 16)}px">#{FLAME if row[:hot]}#{label}</td>
+          <td class="bar">#{bar_cell(100.0 * row[:time] / @total)}</td>
+          <td class="number">#{h(percent(row[:time], @total))}</td>
+          <td class="number">#{h(percent(row[:self_time], @total))}</td>
+          <td class="number">#{row[:calls]}</td>
           <td>#{link}</td>
         </tr>
       HTML
@@ -383,22 +171,22 @@ module SpeedUp
 
     # @return [String]
     def api_table
-      calls = @api_calls.sort_by { |_key, call| -call[:time] }.first(MAX_API_CALLS)
+      calls = @summary.api_calls
       return empty_table('No SketchUp API calls.') if calls.empty?
 
-      rows = calls.each_with_index.map { |((name, file, line, caller_name), call), index|
-        tag = call[:block] ? BLOCK_TAG : ''
-        per_call = call[:called] > 0 ? duration(call[:time] / call[:called]) : ''
+      rows = calls.each_with_index.map { |call, index|
+        tag = call[:ran_block] ? BLOCK_TAG : ''
+        per_call = call[:calls] > 0 ? duration(call[:time] / call[:calls]) : ''
         css_class = index >= SHOWN_API_CALLS ? ' class="more"' : ''
         <<-HTML
           <tr#{css_class}>
-            <td class="method">#{short_name(name)}#{tag}</td>
+            <td class="method">#{short_name(call[:method])}#{tag}</td>
             <td class="bar">#{bar_cell(100.0 * call[:time] / @total)}</td>
             <td class="number">#{duration(call[:time])}</td>
             <td class="number">#{h(percent(call[:time], @total))}</td>
-            <td class="number">#{call[:called]}</td>
+            <td class="number">#{call[:calls]}</td>
             <td class="number">#{per_call}</td>
-            <td>#{caller_html(caller_name, file, line)}</td>
+            <td>#{caller_html(call)}</td>
           </tr>
         HTML
       }
@@ -412,26 +200,22 @@ module SpeedUp
       table(headings, rows, css_class: 'collapsed')
     end
 
-    # @param [String] caller_name
-    # @param [String] file
-    # @param [Integer] line
+    # @param [Hash] call
     # @return [String]
-    def caller_html(caller_name, file, line)
-      group = @group_cache[caller_name]
-      link = file.to_s.empty? ? '' : "#{source_link(file, line)} "
-      return %(#{link}<span class="muted">in the profiled block</span>) if group == :global
+    def caller_html(call)
+      link = call[:file].to_s.empty? ? '' : "#{source_link(call[:file], call[:line])} "
+      return %(#{link}<span class="muted">in the profiled block</span>) if call[:caller].nil?
 
-      extension = @groups.extension?(group) ? %( <span class="muted">· #{h(group)}</span>) : ''
-      %(#{link}<span class="muted">in</span> <span class="method">#{short_name(caller_name)}</span>#{extension})
+      extension = call[:caller_extension] ? %( <span class="muted">· #{h(call[:caller_extension])}</span>) : ''
+      %(#{link}<span class="muted">in</span> <span class="method">#{short_name(call[:caller])}</span>#{extension})
     end
 
     # Returns a method's name without its namespace, such as `Mesh#update` for
     # `Foo::Bar::Mesh#update`, with the full name as a tooltip.
     #
-    # @param [String] full_name
+    # @param [String] name
     # @return [String]
-    def short_name(full_name)
-      name = method_name(full_name)
+    def short_name(name)
       %(<span title="#{h(name)}">#{h(name.sub(/\A(?:\w+::)+/, ''))}</span>)
     end
 

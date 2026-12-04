@@ -49,33 +49,44 @@ module SpeedUp
 
     # TODO: Reload profile test files.
 
-    def self.run(profile_method)
+    # @param [Symbol] profile_method
+    # @param [Boolean] show_results Whether to write the reports and show them
+    #   in the Profiling Results window.
+    # @return [ProfileRun, nil] `nil` when ruby-prof isn't loaded.
+    def self.run(profile_method, show_results: true)
       self.reload
       GC.start # Try to make garbage collection a bit more predictable
       instance = self.new
       instance.send(:setup_testcase)
       instance.send(:setup)
-      SpeedUp.profile do
+      run = SpeedUp.profile(show_results: show_results) do
         instance.send(profile_method)
       end
       instance.send(:teardown)
       instance.send(:teardown_testcase)
+      run
     end
 
+    # Runs every test with `Benchmark`, which prints the times to the Ruby
+    # Console.
+    #
+    # @return [Hash{Symbol => Float}] How long each test took, in seconds.
     def self.benchmark
       self.reload
       instance = self.new
       label_size = tests.map { |t| t.to_s.size }.max
       instance.send(:setup_testcase)
+      times = {}
       Benchmark.bm(label_size) do |x|
         self.each_test_with_name { |method, name|
           GC.start # Try to make garbage collection a bit more predictable
           instance.send(:setup)
-          x.report(name) { instance.send(method) }
+          times[method] = x.report(name) { instance.send(method) }.real
           instance.send(:teardown)
         }
       end
       instance.send(:teardown_testcase)
+      times
     end
 
     def setup; end

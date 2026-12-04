@@ -75,15 +75,6 @@ module SpeedUp
       value >= 1 || value.zero? ? value.round.to_s : '<1'
     end
 
-    # Returns a method's name as it is written in Ruby, such as `Foo.bar` for
-    # ruby-prof's `<Module::Foo>#bar`.
-    #
-    # @param [String] full_name
-    # @return [String]
-    def method_name(full_name)
-      full_name.sub(/\A<\w+::(.+)>#/, '\1.')
-    end
-
     # The results window opens these links in the user's editor.
     #
     # @param [String, nil] file
@@ -97,12 +88,6 @@ module SpeedUp
       else
         %(<span class="muted" title="#{h(file)}:#{line}">#{h(location)}</span>)
       end
-    end
-
-    # @param [RubyProf::Profile] result
-    # @return [String]
-    def measure_mode(result)
-      result.respond_to?(:measure_mode_name) ? result.measure_mode_name : 'Wall Time'
     end
 
     # @param [String] title
